@@ -34,12 +34,18 @@ Codex calls native MCP tools. Use the same main conversation to plan, dispatch a
 |---|---|---|
 | task only | Plain text, no workspace tools | Short answer |
 | mode inspect and files | Read selected files without edits | Short analysis |
-| files or create, no test | Edit isolated copies or create listed files | Unverified candidate patch |
+| files or create, no explicit test | Match local companion tests or request an independent ACP review when eligible | Test result or unverified patch |
 | files and test | Reproduce a failing check, edit, retest and retry up to twice | Review, blocked or escalation |
 
 With WORKTREE (default), inputs are snapshotted from the current files on disk, including selected uncommitted files. Git is optional. For committed snapshots set base to a Git revision and use the repository root. All selected paths are relative. Use context for additional worker-visible, read-only references and support for verifier-only dependencies. Select up to 40 distinct files and 2 MiB of approved UTF-8 sources, documentation or diagnostics. Path checks reject symlinks and common private names. Content classification and permission to share remain the supervisor's responsibility.
 
 Automatic verification supports a pytest file or Node's built-in test runner. The select expression applies to pytest. Tests run under Bubblewrap without network access against a fresh copy including the frozen verifier inputs. Use edit for other languages and verification methods. Only an explicit project build target runs Make. Jobs do not install dependencies or publish changes.
+
+### Automatic verification
+
+For an auto-mode edit of existing working files without a supplied test or Make target, the plugin looks for up to six unambiguous companion tests. Examples include `tests/test_money.py` for `money.py` and `price.test.js` for `price.js`. Discovery uses a fixed set of sibling and test directories. Ambiguous filenames, links, mixed test runtimes and files outside the selection budget are skipped. A discovered check can start green. The response identifies the matched tests. The local runner keeps these files out of the worker directory and sends counts instead of raw companion-test failures. A passing companion suite covers only the tests named in the result.
+
+If no test is matched, unmetered ACP auto jobs with one to three stage-one writers and no reviewer add an independent blind reviewer. Explicit review criteria remain preferable. A reviewer PASS alone leaves the job unverified. Use an explicit test for repairs. Use `mode="edit"` on dsh_submit to bypass automatic discovery and review. Never use automatic verification with untrusted code.
 
 ## Project workspaces and local builds
 
@@ -68,6 +74,12 @@ The default `isolation="snapshot"` keeps the small selected-file workflow. Use `
 Call `dsh_dashboard` to refresh the private self-contained report at `~/.local/state/codex-dsh/dashboard.html`. Job events update it automatically. Open that file in a browser to filter the most recent 100 jobs by project, ID, mode and status. The view includes dependency arrows, stage, model, ACP confirmations, session reuse, peer exchanges, checks, automatic rework and supervisor requests. The page requires no listener or remote resources. A copied HTML file shows a snapshot.
 
 The activity log counts explicit follow-up, evidence and cancellation requests. An escalation requests attention. It does not establish that someone intervened. Unknown historical counts appear as a dash. The report omits prompts, answers, session IDs, diffs and raw logs. It includes job IDs, project folder names and member labels. It does not estimate token savings.
+
+### Optional Astra accounting
+
+The device owner can enable the rolling hour panel by creating the empty marker `~/.config/codex-dsh/astra-metrics`. It is disabled by default. The dashboard reads local Codex primary Astra rollout files through the read-only state index. It persists only aggregate counts in the report and in `astra-hour.json` beside it. Remove the marker and refresh the dashboard to hide the panel. Remove the aggregate file separately if no longer needed.
+
+The panel sums uncached input plus output across active main sessions, including the one viewing it. Cached input appears separately. Reasoning tokens are already part of output. Dispatch share counts tool-call records with at least one directly detectable submit, batch or swarm call divided by all tool-call records. Calls hidden in helpers can be missed. Calls grouped in a single record count once. The panel indicates partial reads when the 64-thread, 32 MiB per file or 128 MiB total scan bounds exclude relevant history. It cannot establish acceptance, a per-task baseline or savings by itself.
 
 ## Reasoning and model selection
 
@@ -135,7 +147,7 @@ Jobs live under ~/.local/state/codex-dsh/jobs/JOB_ID. Review candidate.patch in 
 
 ## Backends and cost controls
 
-Codex uses native MCP. The serve command is the stdio transport entry point. The default auto route prefers DSH ACP v1 when a local ACP profile exists and no DSH budget is set. The MCP host leases an exclusive ACP stdio connection for each turn. A saved session resumes by ID. The client checks the selected provider and model, declines permission prompts and ignores reasoning chunks. CODEX_DSH_BACKEND=acp requires ACP. The [pinned headless adapter](../plugins/dsh/vendor/NOTICE.md) and direct CLI remain available as headless and direct. A resumed job retains its original backend. ACP occupancy does not measure billed tokens. ACP and swarm jobs require an unset or zero DSH budget. An ambiguous execution is never automatically replayed for comparison. A job permits three rounds including retries. Each member turn has a 150-second limit. No DSH token cap is imposed by default. A positive CODEX_DSH_TOKEN_BUDGET optionally stops work at step boundaries. A step may overshoot. Partial usage indicates incomplete accounting.
+Codex uses native MCP. The serve command is the stdio transport entry point. The default auto route prefers DSH ACP v1 when a local ACP profile exists and no DSH budget is set. The MCP host leases an exclusive ACP stdio connection for each turn. A saved session resumes by ID. The client checks the selected provider and model, declines permission prompts and ignores reasoning chunks. CODEX_DSH_BACKEND=acp requires ACP. The [pinned headless adapter](../plugins/dsh/vendor/NOTICE.md) and direct CLI remain available as headless and direct. A resumed job retains its original backend. ACP occupancy does not measure billed tokens. ACP and swarm jobs require an unset or zero DSH budget. An ambiguous execution is never automatically replayed for comparison. A job permits three rounds including retries. Each member turn has a 600-second limit. The request output cap follows the local provider default, reduced by any lower per-model limit or CODEX_DSH_MAX_OUTPUT_TOKENS override. Without a route default it uses 32,768. Explicit truncation can continue in the original session within the three-round limit. Cancellation, timeout and uncertain transport failures stop without replay. No DSH token cap is imposed by default. A positive CODEX_DSH_TOKEN_BUDGET optionally stops work at step boundaries. A step may overshoot. Partial usage indicates incomplete accounting.
 
 The summary and targeted excerpts reduce data returned to the primary chat. They do not measure primary model usage. Run python3 -B plugins/dsh/digest.py for DSH statistics. Compare equal-quality results and include unsuccessful attempts, cache reads and integration work before estimating savings.
 

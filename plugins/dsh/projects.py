@@ -143,6 +143,56 @@ def put(root, name, body):
     p.write_bytes(body)
 
 
+def companion_tests(directory, files, excluded, remaining):
+    """Pick only unambiguous local companions, keeping their contents verifier-only."""
+    chosen = {}
+    for path in map(Path, files):
+        if path.suffix == ".py" and not (
+            path.stem.startswith("test_")
+            or path.stem.endswith("_test")
+            or path.stem == "__init__"
+        ):
+            names = [f"test_{path.stem}.py", f"{path.stem}_test.py"]
+        elif path.suffix in {".js", ".mjs", ".cjs"} and not path.stem.endswith(
+            (".test", ".spec")
+        ):
+            names = [f"{path.stem}.{kind}{path.suffix}" for kind in ("test", "spec")]
+        else:
+            continue
+        folders = {
+            path.parent,
+            Path("tests"),
+            Path("tests/unit"),
+            Path("tests") / path.parent,
+            path.parent / "__tests__",
+        }
+        candidates = {
+            str(parent / name) for parent in folders for name in names
+        } - excluded
+        matches = []
+        for name in sorted(candidates):
+            try:
+                target = directory / name
+                if target.resolve() == target and target.is_file():
+                    check_path(name)
+                    matches.append(name)
+            except (ValueError, OSError, RuntimeError):
+                continue
+        if len(matches) != 1 or matches[0] in chosen:
+            continue
+        try:
+            body = source(directory, "WORKTREE", matches[0], remaining)
+        except (OSError, ValueError):
+            continue
+        chosen[matches[0]] = body
+        remaining -= len(body)
+        if len(chosen) + len(excluded) >= 40 or len(chosen) >= 6:
+            break
+    if len({name.endswith(".py") for name in chosen}) > 1:
+        return {}
+    return chosen
+
+
 def prepare(raw):
     """Resolve before spawning so a later checkout cannot redirect the job."""
     from project_tree import expand, validate_options
@@ -161,6 +211,7 @@ def prepare(raw):
     context = case.setdefault("context", [])
     select = case.setdefault("select", "")
     mode = case.get("mode", "auto")
+    case["automatic"] = mode == "auto"
     if mode == "auto":
         mode = "repair" if test else "edit"
     if mode not in {"repair", "inspect", "edit"} or not (files or create):
@@ -210,6 +261,19 @@ def prepare(raw):
         ref = case["oracle"] if name == test or name in support else case["base"]
         contents[name] = source(directory, ref, name, remaining)
         remaining -= len(contents[name])
+    if (
+        case["automatic"]
+        and not (test or select or support or case.get("build_target"))
+        and base == "WORKTREE"
+        and files
+        and len(paths) < 40
+    ):
+        matches = companion_tests(directory, files, set(paths), remaining)
+        if matches:
+            contents.update(matches)
+            case["matched_tests"] = list(matches)
+            case["test"] = case["matched_tests"][0]
+            case["support"] = case["matched_tests"][1:]
     if case["isolation"] == "project":
         contents = expand(case, directory, contents)
     return case, contents

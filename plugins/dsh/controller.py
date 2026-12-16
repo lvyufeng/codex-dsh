@@ -13,6 +13,7 @@ import shutil
 
 
 import dashboard
+from recovery import rounds
 import teams
 import pool_bridge
 from assignments import validate_members
@@ -102,7 +103,7 @@ async def dsh_submit(
     share_project: bool = False,
     build_target: str = "",
 ) -> str:
-    """Delegate text or selected files. File tasks require an absolute workspace. Snapshot local files or a Git ref. Inspect reads only. Edit produces an unverified patch. Repair requires a failing pytest or Node test. Waits for completion by default. Use 0 for background. Project isolation includes tracked code for local verification and a detached checkout on successful edits. Only set share_project with permission for full source. build_target runs sandboxed make."""
+    """One task. Use absolute workspace and relative paths. Auto finds matching tests. Supply test for repairs. Waits by default."""
     request = prepare_request(
         task,
         model,
@@ -197,7 +198,42 @@ def prepare_request(
     return req, contents
 
 
+AUTO_REVIEW = "Read all changed files. Check the task requirements, compatibility and edge cases. Flag concrete defects only."
+
+
+def add_review(req):
+    case = req.get("case", {})
+    if (
+        not case.get("automatic")
+        or case.get("mode") != "edit"
+        or case.get("test")
+        or case.get("build_target")
+        or BUDGET
+        or case.get("blind_review")
+        or teams.select_backend() != "acp"
+    ):
+        return
+    members = case.get("members") or [
+        dict(
+            task="Implement the full goal in the assigned files.",
+            files=case["files"],
+            create=case["create"],
+            stage=1,
+        )
+    ]
+    if len(members) >= 4 or any(
+        m["stage"] != 1 or not (m.get("files") or m.get("create")) for m in members
+    ):
+        return
+    case["members"] = validate_members([*members, dict(task=AUTO_REVIEW, stage=2)])[0]
+    case["blind_review"] = True
+    case["auto_review"] = True
+    if "continuity" in req:
+        req["continuity"]["names"].append(None)
+
+
 def launch(req, contents):
+    add_review(req)
     LAB.mkdir(mode=0o700, parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="run-", dir=LAB))
     try:
@@ -231,7 +267,7 @@ async def dsh_swarm(
     build_target: str = "",
     review_model: Model | None = None,
 ) -> str:
-    """One goal, 2-4 members {task, files?, create?, name?, after?:[names], stage?, model?}. Named peers may ask questions and negotiate implementation details. Stage 2 waits for stage 1. Optional review adds a blind reviewer for 1-3 writers. Set review_model for a different reviewer. All DSH roles use Max. Set team and absolute workspace to reuse named ACP sessions across jobs. reset_team starts fresh. Project isolation checks tracked source locally. share_project requires authorization for full source. build_target runs sandboxed make."""
+    """One goal, 2–4 {task,files?,create?,name?,after?,model?} members. Disjoint writes. Optional review and team. Waits by default."""
     if not isinstance(team, str) or not isinstance(reset_team, bool):
         raise ValueError("Expected a team name and boolean reset_team")
     if reset_team and not team:
@@ -277,6 +313,12 @@ async def dsh_swarm(
         share_project,
         build_target,
     )
+    if writes:
+        req["case"].update(members=members, blind_review=bool(review))
+        add_review(req)
+        members = req["case"]["members"]
+        if req["case"].get("auto_review"):
+            review = AUTO_REVIEW
     if team:
         if teams.select_backend() != "acp":
             raise ValueError("Named teams require ACP")
@@ -291,9 +333,7 @@ async def dsh_swarm(
         req["continuity"] = dict(
             key=scope, names=[m.get("name") for m in members], reset=reset_team
         )
-    if writes:
-        req["case"].update(members=members, blind_review=bool(review))
-    else:
+    if not writes:
         req["members"] = members
     launched = launch(req, contents)
     if wait_seconds > 0:
@@ -302,7 +342,7 @@ async def dsh_swarm(
 
 
 async def dsh_batch(items: list[dict], wait_seconds: int = WAIT) -> str:
-    """Run 1-4 independent dsh_submit requests concurrently. Return ordered results together. One shared wait_seconds, zero for background."""
+    """Run 1–4 independent submissions. Wait and return results together."""
     if not 1 <= len(items) <= 4:
         raise ValueError("Expected one to four tasks")
     requests = [prepare_request(**item) for item in items]
@@ -328,7 +368,7 @@ async def dsh_batch(items: list[dict], wait_seconds: int = WAIT) -> str:
 
 
 async def dsh_result(job: str | list[str], wait_seconds: int = WAIT) -> str:
-    """Read compact status, counts, usage and worker claim. Pass one ID or up to eight IDs for one shared wait. Never starts a model."""
+    """Collect one job or up to eight IDs. No model call."""
     if isinstance(job, list):
         if not 1 <= len(job) <= 8 or len(set(job)) != len(job):
             raise ValueError("Provide one to eight distinct IDs")
@@ -390,7 +430,7 @@ def dsh_evidence(
     match: str = "",
     offset: int = 0,
 ) -> str:
-    """Read one bounded patch, test or diagnostic excerpt. Match a literal or continue from next."""
+    """Read a bounded test, patch or failure excerpt."""
     root = resolve(job)
     if not (root / "summary.json").exists() or (root / "pending").exists():
         raise ValueError("No completed repair")
@@ -399,7 +439,7 @@ def dsh_evidence(
 
 
 async def dsh_followup(job: str, task: str, wait_seconds: int = WAIT) -> str:
-    """Continue a finished task in the same DSH session and scope. Three total turns including retries. Metered."""
+    """Revise the same job. Three rounds total."""
     root = resolve(job)
     if not 0 < len(task.strip()) <= 3000 or any(
         (root / f).exists() for f in ("cancel", "error.json", "pending")
@@ -412,7 +452,7 @@ async def dsh_followup(job: str, task: str, wait_seconds: int = WAIT) -> str:
         ok = (
             summary["status"] in {"unverified", "review"}
             and (not BUDGET or summary["usage_complete"])
-            and 0 < len(rows) < 3
+            and 0 < rounds(rows) < 3
             and (not BUDGET or summary["tokens"] < BUDGET)
             and (rows[-1].get("session") or rows[-1].get("swarm"))
         )
@@ -436,7 +476,7 @@ async def dsh_followup(job: str, task: str, wait_seconds: int = WAIT) -> str:
 
 
 def dsh_cancel(job: str) -> str:
-    """Request cancellation of an active job, then check dsh_result for its outcome."""
+    """Cancel a running job."""
     root = resolve(job)
     if not (root / "pending").exists():
         return json.dumps(dict(id=job, status="not running"))
@@ -446,5 +486,5 @@ def dsh_cancel(job: str) -> str:
 
 
 def dsh_dashboard() -> str:
-    """Refresh the local offline dashboard and return its path and counts. No inference."""
-    return json.dumps(dashboard.publish(LAB), separators=(",", ":"))
+    """Refresh local dashboard and return path."""
+    return json.dumps(dashboard.publish(LAB, refresh=True), separators=(",", ":"))

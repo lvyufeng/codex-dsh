@@ -17,7 +17,7 @@ ADAPTER = Path(__file__).resolve().with_name("backend.mjs")
 BUDGET = int(os.environ.get("CODEX_DSH_TOKEN_BUDGET", "0"))
 if BUDGET < 0:
     raise ValueError("Expected a nonnegative token budget")
-TIMEOUT = 150
+TIMEOUT = 600
 
 
 def select_backend():

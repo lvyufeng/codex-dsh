@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import sqlite3
+import astra_usage
+from recovery import rounds
 import time
 
 from projects import JOBS
@@ -162,7 +165,11 @@ def describe(root):
         else count("pool_hits"),
         exchanges=count("exchanges"),
     )
+    limit = max((row.get("output_limit", 0) for row in workers), default=0)
     return dict(
+        outputLimit=limit,
+        continued=sum(bool(row.get("continued")) for row in workers),
+        truncated=sum(row.get("reason") == "max-tokens" for row in workers),
         id=root.name,
         project=label(
             Path(task.get("workspace", "")).name or header.get("project"), "—"
@@ -181,8 +188,8 @@ def describe(root):
         projectMode=bool(task.get("project") or header.get("projectMode")),
         checkout=(root / "checkout.json").is_file(),
         review=last.get("review") == "PASS",
-        rounds=len(history),
-        retries=max(0, len(history) - 1 - followups) if observed else None,
+        rounds=rounds(history),
+        retries=max(0, rounds(history) - 1 - followups) if observed else None,
         followups=followups,
         evidence=actions.count("evidence") if observed else None,
         cancel=actions.count("cancel") if observed else None,
@@ -212,9 +219,9 @@ def collect(jobs=JOBS):
     return result
 
 
-def render(rows):
+def render(rows, usage=None):
     data = json.dumps(
-        dict(at=int(time.time()), rows=rows),
+        dict(at=int(time.time()), rows=rows, usage=usage),
         ensure_ascii=False,
         separators=(",", ":"),
         allow_nan=False,
@@ -232,13 +239,37 @@ def render(rows):
     )
 
 
-def publish(jobs=JOBS):
+def metering(jobs, refresh):
+    # Only the device owner can opt the local dashboard into rollout accounting.
+    if jobs != JOBS or not (Path.home() / ".config/codex-dsh/astra-metrics").is_file():
+        return None
+    saved = jobs.parent / "astra-hour.json"
+    cached = read(saved, {})
+    if not refresh and time.time() - cached.get("at", 0) < 60:
+        return cached
+    try:
+        summary = astra_usage.snapshot(
+            Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+        )
+        if summary:
+            with tempfile.NamedTemporaryFile(
+                dir=jobs.parent, mode="w", delete=False
+            ) as f:
+                json.dump(summary, f)
+            os.replace(f.name, saved)
+        return summary
+    except (OSError, sqlite3.Error, ValueError):
+        return None
+
+
+def publish(jobs=JOBS, refresh=False):
     jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
     dest = jobs.parent / "dashboard.html"
     with (jobs.parent / ".dashboard.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         rows = collect(jobs)
-        body = render(rows)
+        usage = metering(jobs, refresh)
+        body = render(rows, usage)
         with tempfile.NamedTemporaryFile(
             dir=jobs.parent, mode="w", encoding="utf-8", delete=False
         ) as out:
@@ -246,6 +277,7 @@ def publish(jobs=JOBS):
         os.replace(out.name, dest)
     return dict(
         path=str(dest),
+        **({"astra": usage} if refresh and usage else {}),
         jobs=len(rows),
         running=sum(r["status"] == "running" for r in rows),
     )

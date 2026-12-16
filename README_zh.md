@@ -37,11 +37,11 @@ CODEX_DSH_WORKER_PYTHON="$PWD/.venv/bin/python" ./install.sh
 | 收取结果、查看证据、续接或取消任务 | `dsh_result`、`dsh_evidence`、`dsh_followup`、`dsh_cancel` |
 | 刷新本地协作看板 | `dsh_dashboard` |
 
-常规任务默认使用选定文件的隔离快照。跨模块任务可以选择项目模式，在独立 Git 工作树检查结果。持续任务可以通过命名团队复用 ACP 会话。同一个团队最多四名成员，包含可选的独立审查员。
+常规任务默认使用选定文件的隔离快照，自动匹配同名测试。没有匹配测试时，符合条件的任务会增加独立盲审。盲审不能替代测试。跨模块任务可以选择项目模式，在独立 Git 工作树检查结果。持续任务可以通过命名团队复用 ACP 会话。同一个团队最多四名成员，包含可选的独立审查员。
 
 ## 看板
 
-让 Codex 调用 `dsh_dashboard` 并打开返回的 HTML 文件。以下预览使用合成数据。
+让 Codex 调用 `dsh_dashboard` 并打开返回的 HTML 文件。可选的[本机统计](docs/usage.md#optional-astra-accounting)会显示最近一小时的 Astra 用量和派发比例。以下预览使用合成数据。
 
 ![任务记录、成员依赖与验证结果](assets/dashboard.png)
 

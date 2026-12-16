@@ -11,6 +11,7 @@ import time
 from brief import clean
 import dashboard
 from projects import LIMIT, put
+from recovery import finish_turn, rounds
 
 
 def changes(work, inputs, owned):
@@ -40,7 +41,9 @@ def changes(work, inputs, owned):
     return edits
 
 
-def member(child, spec, model, prompt, inputs, worker, reviewer, question=None):
+def member(
+    child, spec, model, prompt, inputs, worker, reviewer, question=None, allow=True
+):
     work = child / "work"
     work.mkdir(parents=True, exist_ok=True)
     history = child / "attempts.json"
@@ -89,7 +92,15 @@ def member(child, spec, model, prompt, inputs, worker, reviewer, question=None):
             "New task in your named team. Previous work is historical only. Re-read the current inputs.\n"
             + prompt
         )
-    row = worker(child, model, prompt, session)
+    row = finish_turn(
+        child,
+        model,
+        prompt,
+        session,
+        worker,
+        allow=allow and not any(a.get("continued") for a in previous),
+        validate=lambda: changes(work, inputs, [] if question else owned),
+    )
     edits = {}
     if not row["code"] and row["reason"] == "completed":
         try:
@@ -115,6 +126,10 @@ def execute(
         str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()
     }
     edges = dependencies(members)
+    history_file = root / "attempts.json"
+    saved_rows = json.loads(history_file.read_text()) if history_file.exists() else []
+    allow = rounds(saved_rows) < 2 and not any(r.get("continued") for r in saved_rows)
+    continued = False
     if retry_file and (root / "attempts.json").exists():
         # Dynamic dependencies established in the last round also invalidate consumers.
         prior = json.loads((root / "attempts.json").read_text())[-1]
@@ -166,6 +181,7 @@ def execute(
                 worker,
                 i == review_index,
                 question,
+                allow,
             )
 
     def begin(i, pool):
@@ -222,7 +238,10 @@ def execute(
             for future in ready:
                 i, peer = running.pop(future)
                 row, changed = future.result()
-                metrics["pool_hits"] += int(bool(row.get("pool_hit")))
+                continued = continued or row.get("continued", False)
+                metrics["pool_hits"] += int(bool(row.get("pool_hit"))) + int(
+                    bool(row.get("prior_pool_hit"))
+                )
                 if (
                     not peer
                     and i not in questions
@@ -338,6 +357,7 @@ def execute(
         model=model,
         backend="swarm",
         swarm=len(members),
+        continued=continued,
         code=int(bool(failure)),
         reason=failure or "completed",
         summary=failure or " | ".join(notes.values()),

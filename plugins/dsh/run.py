@@ -19,6 +19,7 @@ import executor
 from reasoning import EFFORT, require_catalog, UnsupportedEffort
 import swarm
 import project_tree
+from recovery import rounds
 from checks import syntax_errors
 from brief import brief
 
@@ -27,7 +28,7 @@ from projects import JOBS as LAB, prepare, freeze, put
 MODELS = ["deepseek-v4.1-flash", "minimax-m4"]
 
 
-def overlay(model, limit):
+def overlay(model, limit=None):
     # Preserve the local credential reference. No API keys are copied.
     web = Path.home() / ".dsh/profiles/web/cordis.patch.yml"
     raw = web.read_text().split("- id: agent-default-model")[0]
@@ -38,6 +39,21 @@ def overlay(model, limit):
     spec = next(m for m in route["models"] if m["id"] == model)
     require_catalog(spec)
     spec["reasoningEfforts"]["off"] = None
+    # DSH distinguishes model capacity from the explicitly requested output limit.
+    caps = [
+        int(route.get("defaultMaxTokens", 32768)),
+        int(spec.get("contextWindow", route["defaultContextWindow"])),
+    ]
+    if "maxTokens" in spec:
+        caps.append(int(spec["maxTokens"]))
+    if limit is not None:
+        caps.append(int(limit))
+    if "CODEX_DSH_MAX_OUTPUT_TOKENS" in os.environ:
+        caps.append(int(os.environ["CODEX_DSH_MAX_OUTPUT_TOKENS"]))
+    limit = min(caps)
+    if limit <= 0:
+        raise ValueError("Expected a positive output limit")
+    spec["maxTokens"] = limit
     provider.update(
         models=[spec],
         defaultContextWindow=int(route["defaultContextWindow"]),
@@ -143,7 +159,16 @@ def linux_verifier(case, td, node):
         binary = shutil.which("node")
         if not binary or not Path(binary).resolve().is_relative_to("/usr"):
             raise ValueError("Node must be installed under /usr")
-        cmd.extend(["--", binary, "--test", "--test-reporter=tap", case["test"]])
+        cmd.extend(
+            [
+                "--",
+                binary,
+                "--test",
+                "--test-reporter=tap",
+                case["test"],
+                *case.get("matched_tests", [])[1:],
+            ]
+        )
     else:
         if Path(site.getusersitepackages()).is_dir():
             cmd.extend(["--ro-bind", site.getusersitepackages(), "/packages"])
@@ -159,6 +184,7 @@ def linux_verifier(case, td, node):
                 "-q",
                 "--tb=short",
                 case["test"],
+                *case.get("matched_tests", [])[1:],
             ]
         )
         if case.get("select"):
@@ -202,7 +228,14 @@ def mac_verifier(case, td, node, scratch):
 """
     cmd = [str(sandbox), "-p", policy, runtime]
     if node:
-        cmd.extend(["--test", "--test-reporter=tap", case["test"]])
+        cmd.extend(
+            [
+                "--test",
+                "--test-reporter=tap",
+                case["test"],
+                *case.get("matched_tests", [])[1:],
+            ]
+        )
     else:
         cmd.extend(
             [
@@ -214,6 +247,7 @@ def mac_verifier(case, td, node, scratch):
                 "-q",
                 "--tb=short",
                 case["test"],
+                *case.get("matched_tests", [])[1:],
             ]
         )
         if case.get("select"):
@@ -316,7 +350,7 @@ def worker(root, model, prompt, session):
         raise ValueError("Unsupported DSH model")
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yml", dir=root) as patch:
         try:
-            settings = overlay(model, 8192)
+            settings = overlay(model)
         except UnsupportedEffort:
             return dict(
                 model=model,
@@ -340,6 +374,9 @@ def worker(root, model, prompt, session):
             and result.get("effort") != EFFORT
         ):
             result.update(code=1, reason="max-unconfirmed", summary="")
+        result["output_limit"] = settings[1]["config"]["providers"]["octopus"][
+            "defaultMaxTokens"
+        ]
         result["requested_effort"] = EFFORT
         return result
 
@@ -398,6 +435,11 @@ def run(case, model, root=None, revision=None):
             dashboard.event(root, "baseline")
         red = verify(case, original) if checked else {}
         save(root / "baseline.json", red)
+    if case.get("matched_tests") and (
+        not red.get("passed", 0) + red.get("failed", 0) or red.get("code") not in (0, 1)
+    ):
+        checked = False
+        case["auto_unavailable"] = True
     if checked and (
         not red["passed"]
         and not red["failed"]
@@ -425,7 +467,7 @@ def run(case, model, root=None, revision=None):
     previous = ""
     retry_file = None
     session = None
-    feedback = red.get("tail", "")
+    feedback = "" if case.get("matched_tests") else red.get("tail", "")
     total = 0
     if revision:
         history = json.loads((root / "attempts.json").read_text())
@@ -433,7 +475,7 @@ def run(case, model, root=None, revision=None):
         if (
             summary["status"] not in {"review", "unverified"}
             or (executor.BUDGET and not summary["usage_complete"])
-            or not 0 < len(history) < 3
+            or not 0 < rounds(history) < 3
             or (executor.BUDGET and summary["tokens"] >= executor.BUDGET)
         ):
             raise ValueError("Cannot revise")
@@ -444,6 +486,8 @@ def run(case, model, root=None, revision=None):
     status = "escalate"
     stop = "retry limit"
     for i in range(len(history), 3):
+        if rounds(history) >= 3:
+            break
         prompt = (
             "Work only on this isolated project extract. "
             + case["issue"]
@@ -573,7 +617,11 @@ def run(case, model, root=None, revision=None):
                     if result["code"] == 0 and result["passed"] == target:
                         status = "review"
                         break
-                    feedback = result["tail"]
+                    feedback = (
+                        f"Local companion tests: {result['failed']} failed and {result['passed']} passed. Recheck the requested behavior and edge cases."
+                        if case.get("matched_tests")
+                        else result["tail"]
+                    )
                     if result["code"] != 1 or not result["failed"]:
                         stop = "verification inconclusive"
                         break
@@ -640,7 +688,9 @@ def run(case, model, root=None, revision=None):
         root=str(root),
         status=status,
         stop=None if status in {"review", "unverified"} else stop,
-        attempts=len(history),
+        attempts=rounds(history),
+        matched_tests=case.get("matched_tests", []),
+        auto_unavailable=case.get("auto_unavailable", False),
         tokens=total,
         usage_complete=all(
             r["steps"]

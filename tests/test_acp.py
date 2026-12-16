@@ -270,3 +270,36 @@ def test_profile_requires_actual_max_mapping(model, tmp_path, monkeypatch):
         run.overlay(model, 8192)
     write({"max": "max"})
     assert run.overlay(model, 8192)[2]["config"]["reasoningEffort"] == "max"
+
+
+@pytest.mark.parametrize("model", ["minimax-m4", "deepseek-v4.1-flash"])
+def test_output_limit_at_both_layers(tmp_path, monkeypatch, model):
+    import run
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CODEX_DSH_MAX_OUTPUT_TOKENS", raising=False)
+    path = tmp_path / ".dsh/profiles/web/cordis.patch.yml"
+    path.parent.mkdir(parents=True)
+    spec = dict(id=model, reasoningEfforts={"max": "max"})
+
+    def check(expected):
+        route = dict(
+            displayName="test",
+            api="mock",
+            apiKeyEnv="OCTOPUS_API_KEY",
+            baseURL="https://example.invalid",
+            models=[spec],
+            defaultMaxTokens=96000,
+            defaultContextWindow=500000,
+        )
+        path.write_text(json.dumps([dict(config=dict(providers=dict(octopus=route)))]))
+        profile = run.overlay(model)
+        out = profile[1]["config"]["providers"]["octopus"]
+        assert out["defaultMaxTokens"] == out["models"][0]["maxTokens"] == expected
+        assert profile[2]["config"]["reasoningEffort"] == "max"
+
+    check(96000)
+    monkeypatch.setenv("CODEX_DSH_MAX_OUTPUT_TOKENS", "32000")
+    check(32000)
+    spec.update(maxTokens=16000)
+    check(16000)

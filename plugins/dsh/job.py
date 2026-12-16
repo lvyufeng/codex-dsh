@@ -7,6 +7,7 @@ import dashboard
 import run
 import swarm
 import teams
+from recovery import finish_turn
 from brief import clean
 
 
@@ -100,12 +101,19 @@ def execute_request(root, body, model):
             body["task"] if state["turn"] else "",
         )
     else:
-        row = run.worker(root, model, prompt, state.get("session"))
+        row = finish_turn(
+            root,
+            model,
+            prompt,
+            state.get("session"),
+            run.worker,
+            allow=not run.executor.BUDGET and state["turn"] < 2,
+        )
     history = root / "attempts.json"
     rows = json.loads(history.read_text()) if history.exists() else []
     run.save(history, [*rows, row])
     state.update(
-        turn=state["turn"] + 1,
+        turn=state["turn"] + 1 + int(bool(row.get("continued"))),
         tokens=state["tokens"] + row["usage"].get("totalTokens", 0),
         session=row.get("session"),
         ok=row["code"] == 0

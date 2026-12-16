@@ -95,3 +95,51 @@ def test_green_edit(tmp_path, monkeypatch):
     )
     root = next(tmp_path.glob("run-*"))
     assert brief.brief(root)["status"] == "review"
+
+
+def test_companion_tests_run_locally(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "LAB", tmp_path)
+    (tmp_path / "money.py").write_text("x=1\n")
+    (tmp_path / "test_money.py").write_text(
+        "from money import x\ndef test_money(): assert x==2, 'hidden-detail'\n"
+    )
+
+    def worker(root, model, prompt, session):
+        assert (
+            "hidden-detail" not in prompt and not (root / "work/test_money.py").exists()
+        )
+        (root / "work/money.py").write_text("x=2\n")
+        return dict(
+            model=model,
+            reason="completed",
+            code=0,
+            session="ok",
+            steps=1,
+            missing=0,
+            usage={},
+        )
+
+    monkeypatch.setattr(run, "worker", worker)
+    run.run(
+        dict(workspace=str(tmp_path), issue="fix money", files=["money.py"]),
+        run.MODELS[0],
+    )
+    result = brief.brief(next(tmp_path.glob("run-*")))
+    assert result["tests"] == "0->1/1" and result["auto_tests"] == "test_money.py"
+
+
+@pytest.mark.parametrize("other", ["test_money.py", "tests/test_money.py"])
+def test_companion_ambiguity_and_symlinks(tmp_path, other):
+    (tmp_path / "money.py").write_text("x=1")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / other).write_text("def test_x(): pass")
+    case = dict(workspace=str(tmp_path), files=["money.py"])
+    assert run.prepare(case)[0]["test"] == other
+    assert run.prepare(dict(case, mode="edit"))[0]["test"] == ""
+    for name in ("test_money.py", "tests/test_money.py"):
+        (tmp_path / name).touch()
+    assert not run.prepare(case)[0]["test"]
+    for name in ("test_money.py", "tests/test_money.py"):
+        (tmp_path / name).unlink()
+    (tmp_path / other).symlink_to(tmp_path / "money.py")
+    assert not run.prepare(case)[0]["test"]
