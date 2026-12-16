@@ -1,0 +1,55 @@
+"""Apply only the DSH delegation section of the user's Codex instructions."""
+
+from pathlib import Path
+import os
+
+HEADING = "# 所有本机 Codex 会话的 DSH 分工"
+TEAM_GUIDANCE = "用 name 标识协作成员，按需用 after 声明依赖。仅在同一工作区同一目标的连续任务中复用 team 和成员名。"
+OLD_INTRO = "当前 Codex 主会话负责推理、设计、分工、验收和决策，不另开 Codex 复核。简单任务直接完成。能减少上下文的执行工作优先委派本机 DSH（Octopus DeepSeek-V4.1-Flash，备选 MiniMax M4）。"
+POLICY = f"""当前 Codex 主会话负责意图、推理、设计、拆分、关键决策和最终验收，不另开 Codex 复核。目标是保证质量并降低每个成功任务的 Astra token。机械工作优先委派 DSH，文档、重命名和常规单文件用 Flash Max，多文件用 Flash Max Swarm，复杂算法或疑难缺陷用 M4 Max 和 Flash Max 协作。仅当直接完成明显更省 Astra 或需要接管时才直接执行。
+
+同一复杂目标用 dsh_swarm 一次指定目标、成员职责和互斥写入路径，优先用 review 写独立验收条件和边界用例。{TEAM_GUIDANCE}无关任务用 dsh_batch，单任务用 dsh_submit。指定 workspace 和必要相对路径，遵守项目约定，不传凭据、私有数据或权重。默认等完收短结果，按需取证，不重复取小补丁。返工复用原会话，最多两轮。主会话独立检查补丁、验证结果并接管冲突、超时或重复失败。仅用原生 MCP 工具（mcp__dsh__dsh_*），禁止通过命令行派发、查询、轮询或自行启动服务。工具不可用时由主会话接管，勿重复派发。"""
+
+
+def install(home):
+    target = home / "AGENTS.md"
+    home.mkdir(parents=True, exist_ok=True)
+    text = target.read_text() if target.is_file() else ""
+    if HEADING in text:
+        head, section = text.split(HEADING, 1)
+        own, sep, rest = section.partition("\n# ")
+        # Migrate only the known generated paragraphs, preserving local additions.
+        lines = own.splitlines(keepends=True)
+        updated = POLICY.split("\n\n")
+        for i, line in enumerate(lines):
+            if line.rstrip() == OLD_INTRO:
+                lines[i] = updated[0] + "\n"
+            elif line.rstrip() == updated[1].replace(TEAM_GUIDANCE, ""):
+                lines[i] = updated[1] + "\n"
+            elif line.startswith("同一复杂目标用 dsh_swarm") and line.rstrip().endswith(
+                "插件未加载时用 ~/.local/bin/codex-dsh。"
+            ):
+                lines[i] = updated[1] + "\n"
+            elif line.startswith(
+                "保留当前 Codex 主会话做决策和验收。"
+            ) and line.rstrip().endswith("开 Codex 会话复核。"):
+                lines[i] = updated[0] + "\n"
+            elif line.startswith(
+                "保留当前 Codex 主会话做决策和验收。"
+            ) and line.rstrip().endswith("不为复核另开 Codex 会话。"):
+                lines[i] = updated[0] + "\n"
+            elif line.startswith(
+                "用 dsh_submit 派发，文件任务明确指定当前 workspace"
+            ) and line.rstrip().endswith("由主会话接管。"):
+                lines[i] = updated[1] + "\n"
+        if "".join(lines) != own:
+            target.write_text(
+                head + HEADING + "".join(lines) + sep + rest, encoding="utf-8"
+            )
+        return
+    with target.open("a", encoding="utf-8") as out:
+        out.write(("\n\n" if text else "") + HEADING + "\n\n" + POLICY + "\n")
+
+
+if __name__ == "__main__":
+    install(Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")))

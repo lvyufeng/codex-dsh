@@ -1,0 +1,12 @@
+{
+  "name": "dsh",
+  "version": "0.7.1",
+  "description": "Delegate text, analysis, edits and regression fixes to DSH from any Codex workspace. Read compact results in the current session.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "DSH Worker",
+    "shortDescription": "Delegate work to Flash or M4 from any Codex session",
+    "category": "Developer Tools"
+  }
+}

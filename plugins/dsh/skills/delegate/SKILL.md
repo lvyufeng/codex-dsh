@@ -1,0 +1,16 @@
+---
+name: delegate
+description: Offload independent work to DSH from any Codex chat. Minimize Codex calls for analysis, writing, edits and repairs.
+---
+
+Only call native DSH MCP tools. Never dispatch, poll or launch services through the shell. If unavailable, continue locally in Codex. Recover interrupted jobs by ID without resubmitting. Stay in the current chat. Do not open another Codex session for review. Keep private data local. Do mechanical work in Codex only when direct execution clearly saves main-model tokens or requires takeover. Use Flash Max for routine work and parallel writers. Pair M4 Max with Flash Max for hard bugs and algorithms via member model or review_model. Keep the same rework limit when changing models. Only send permitted inputs via Octopus Flash or M4. Prefer paths to pasted content.
+
+Codex owns the reasoning, design, task split and acceptance. For one shared goal use dsh_swarm. Provide task, absolute workspace, and members with task and disjoint files or create lists. Prefer review with explicit acceptance criteria and counterexamples for 1-3 writers. An independent read-only reviewer checks the merged files. A concrete defect returns to its owner locally. Codex resolves ambiguity and independently evaluates the patch and tests. For analysis or custom staging, omit review and provide 2-4 members. Stage 1 is parallel. Stage 2 sees earlier results. Members without writes are read-only. Name cooperating members with name and use after (a list of names) for dependencies. Each named member can ask a peer one question or negotiate an implementation detail within the assigned scope. For related tasks only, set team with stable member names and an absolute workspace to reuse ACP history. Set reset_team to discard history. Omit team for unrelated goals. Never put sensitive data in a team.
+
+Use dsh_submit for one complete task. Use dsh_batch with items for two to four independent tasks, each with its own scope. Both wait locally by default. Only use wait_seconds=0 to overlap independent work. Then collect all IDs together with one dsh_result. Avoid polling. Use dsh_followup for concrete feedback in the same session, up to three total worker turns including automatic retries. Use dsh_cancel to stop a pending job.
+
+Use isolation=project for cross-module verification and a persistent detached source worktree. Keep share_project off unless the entire eligible source tree is approved for DSH. Use build_target only with a known local Makefile target. Attach the returned worktree to the chat. Use dsh_dashboard for a local summary when requested.
+
+Send task only for text. Files require an absolute workspace and relative paths. Default WORKTREE snapshots current files. A Git ref requires a repo root. Use inspect for read-only analysis. Use edit for changes to files or create paths, including optional regression tests. Use repair for a failing pytest or Node test. Pass context for worker-visible references and support for verifier-only inputs.
+
+Read the short result first. A diff field is the complete small patch. Do not fetch it again. Inspect larger patches under ~/.local/state/codex-dsh/jobs/<id>/candidate.patch or query dsh_evidence. Check scope, correctness and integration before accepting. Preserve passing work unless a concrete issue is reproduced. Never publish automatically.

@@ -1,0 +1,229 @@
+"""Project-independent job storage and bounded, immutable input snapshots."""
+
+from pathlib import Path
+import os
+import re
+import subprocess
+
+JOBS = Path.home() / ".local/state/codex-dsh/jobs"
+LIMIT = 2 * 1024 * 1024
+SOURCE = set(
+    """
+.py .pyi .pyx .sh .bash .zsh .fish .ps1 .bat .cmd .cc .cpp .cxx .c .h .hh .hpp .hxx .cu .cuh .m .mm .s
+.cmake .yml .yaml .conf .md .mdx .rst .toml .inc .ini .cfg .json .jsonc .json5 .xml .html .css .scss .sass .less
+.js .jsx .ts .tsx .mjs .mts .cjs .cts .vue .svelte .astro .go .mod .rs .java .kt .kts .gradle .cs .csproj .fs
+.scala .swift .dart .rb .php .lua .pl .pm .sql .graphql .proto .groovy .r .jl .zig .ex .exs .erl .hs .clj .tf
+.txt .log .adoc .tex .bib .typ .diff .patch .mk .bzl .bazel .nix .vim .sol .v .sv .vhd .f90 .for .asm .gitattributes .gitignore
+""".split()
+)
+SPECIAL = {
+    "Makefile",
+    "Dockerfile",
+    "Containerfile",
+    "CMakeLists.txt",
+    "requirements.txt",
+    "Justfile",
+    "Gemfile",
+    "Rakefile",
+    "BUILD",
+    "WORKSPACE",
+    ".gitignore",
+    ".editorconfig",
+    ".gitattributes",
+    "LICENSE",
+    "README",
+}
+
+
+def resolve_job(name):
+    if not re.fullmatch(r"run-[a-z0-9_-]{8}", name):
+        raise ValueError("Invalid job ID")
+    root = JOBS / name
+    if root.is_dir() and not root.is_symlink():
+        return root
+    raise ValueError("Unknown job")
+
+
+def check_path(name):
+    p = Path(name)
+    if (
+        not name
+        or p.is_absolute()
+        or ".." in p.parts
+        or str(p) != name
+        or "\\" in name
+        or name.startswith("-")
+        or any(ord(c) < 32 for c in name)
+        or any(
+            part.lower()
+            in {
+                ".git",
+                ".ssh",
+                ".gnupg",
+                ".aws",
+                ".dsh",
+                ".codex",
+                "node_modules",
+                "__pycache__",
+            }
+            or part.lower().startswith(".env")
+            for part in p.parts
+        )
+        or re.search(
+            r"(^|[./_-])(credentials?|secrets?|auth[.]json|id_rsa|private[._-]?key)([./_-]|$)",
+            name,
+            re.I,
+        )
+        or (
+            p.suffix.lower() not in SOURCE
+            and p.name not in SPECIAL
+            and not (p.name.startswith("requirements-") and p.suffix == ".txt")
+        )
+    ):
+        raise ValueError(
+            "Expected a relative source or documentation path without private files"
+        )
+
+
+def git(directory, *args):
+    return subprocess.check_output(
+        ["git", "--literal-pathspecs", *args],
+        cwd=directory,
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+    )
+
+
+def revision(directory, ref):
+    if ref == "WORKTREE":
+        return ref
+    if not isinstance(ref, str) or not ref or ref.startswith("-"):
+        raise ValueError("Invalid Git revision")
+    if git(directory, "rev-parse", "--show-prefix").strip():
+        raise ValueError("Use a repository root for Git revisions")
+    return (
+        git(directory, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
+        .decode()
+        .strip()
+    )
+
+
+def source(directory, ref, name, remaining=LIMIT):
+    check_path(name)
+    if ref == "WORKTREE":
+        path = directory / name
+        if (
+            path.resolve() != path
+            or not path.is_file()
+            or path.stat().st_size > remaining
+        ):
+            raise ValueError("Expected a bounded regular source file without symlinks")
+        with path.open("rb") as f:
+            data = f.read(remaining + 1)
+    else:
+        entry = git(directory, "ls-tree", "-z", ref, "--", name)
+        if not entry.startswith((b"100644 blob ", b"100755 blob ")):
+            raise ValueError("Expected a tracked regular file")
+        oid = entry.split(b"\t", 1)[0].split()[2].decode()
+        if int(git(directory, "cat-file", "-s", oid)) > remaining:
+            raise ValueError("Source selection is too large")
+        data = git(directory, "cat-file", "blob", oid)
+    if len(data) > remaining or b"\0" in data:
+        raise ValueError("Select only UTF-8 source files within the size limit")
+    data.decode("utf-8")
+    return data
+
+
+def put(root, name, body):
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        raise ValueError("Invalid path")
+    p = root / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(body)
+
+
+def prepare(raw):
+    """Resolve before spawning so a later checkout cannot redirect the job."""
+    from project_tree import expand, validate_options
+
+    case = dict(raw)
+    validate_options(case)
+    directory = Path(case.get("workspace") or "")
+    if not directory.is_absolute() or not directory.is_dir():
+        raise ValueError("File tasks require the current workspace's absolute path")
+    directory = directory.resolve()
+    case["workspace"] = str(directory)
+    files = case.setdefault("files", [])
+    create = case.setdefault("create", [])
+    test = case.setdefault("test", "")
+    support = case.setdefault("support", [])
+    context = case.setdefault("context", [])
+    select = case.setdefault("select", "")
+    mode = case.get("mode", "auto")
+    if mode == "auto":
+        mode = "repair" if test else "edit"
+    if mode not in {"repair", "inspect", "edit"} or not (files or create):
+        raise ValueError("Specify selected files or new files")
+    if (
+        (mode == "repair" and not test)
+        or (mode == "inspect" and test)
+        or (not test and (support or select))
+        or (mode == "inspect" and create)
+    ):
+        raise ValueError(
+            "Provide a test for repair. Inspection cannot test or create files"
+        )
+    paths = files + create + context + support + ([test] if test else [])
+    if len(paths) > 40 or len(set(paths)) != len(paths) or len(select) > 512:
+        raise ValueError("Select distinct files and keep the test separate")
+    if test and (
+        Path(test).suffix not in {".py", ".js", ".mjs", ".cjs"}
+        or (select and not test.endswith(".py"))
+    ):
+        raise ValueError(
+            "Use a pytest module or Node test file and reserve select for pytest"
+        )
+    for name in paths:
+        check_path(name)
+        if any(str(p) in paths for p in Path(name).parents):
+            raise ValueError("Overlapping paths")
+    base = case.get("base", "WORKTREE")
+    oracle = case.get("oracle", base)
+    case["base"] = revision(directory, base)
+    case["oracle"] = case["base"] if oracle == base else revision(directory, oracle)
+    case["mode"] = mode
+    contents = {}
+    remaining = LIMIT
+    for name in paths:
+        if name in create:
+            if (
+                (directory / name).resolve() != directory / name
+                or (directory / name).exists()
+                or (
+                    case["base"] != "WORKTREE"
+                    and git(directory, "ls-tree", "-z", case["base"], "--", name)
+                )
+            ):
+                raise ValueError("Create only missing regular source paths")
+            continue
+        ref = case["oracle"] if name == test or name in support else case["base"]
+        contents[name] = source(directory, ref, name, remaining)
+        remaining -= len(contents[name])
+    if case["isolation"] == "project":
+        contents = expand(case, directory, contents)
+    return case, contents
+
+
+def freeze(root, case, contents):
+    public = set(case["files"] + case["context"])
+    executable = set(case.get("project", {}).get("executable", []))
+    for name, data in contents.items():
+        put(root / "snapshot", name, data)
+        if name in executable:
+            (root / "snapshot" / name).chmod(0o700)
+        if name in public:
+            put(root / "work", name, data)
+    (root / "work").mkdir(exist_ok=True)
+    for name in case["create"]:
+        (root / "work" / name).parent.mkdir(parents=True, exist_ok=True)

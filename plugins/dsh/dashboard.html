@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>DSH · 协作看板</title>
+<style>
+:root{color-scheme:light;--ink:#182337;--muted:#65738b;--line:#dfe5ed;--blue:#4154d0;--teal:#087960;--warn:#9a4b04;--red:#ba3449}
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:var(--ink);font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #aebaff}button{background:none;border:0}header{background:#172339;color:#fff}header>div,main{width:min(1416px,94%);margin:auto}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header>div{height:68px}.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:18px;letter-spacing:.3px}.brand b{font-size:13px;color:#cad4ea;border-left:1px solid #48566e;padding-left:14px;margin-left:4px;font-weight:500}.brand svg{width:32px}.sync{font-size:12px;display:flex;gap:14px;align-items:center;color:#c6d3ed}.sync button{color:#fff;border:1px solid #475672;padding:6px 12px;border-radius:7px}.sync button:hover{background:#314361}h1,h2,h3,p{margin:0}main{padding:26px 0}h1{font-size:25px;letter-spacing:.5px}h2{font-size:17px}h3{font-size:14px}small,.muted{color:var(--muted);font-size:12px}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0}.stats>div,section,aside{background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden;box-shadow:0 2px 4px #1f355004}.stats>div{padding:15px 18px;position:relative}.stats b{display:block;font-size:28px;line-height:1.4;font-weight:650}.stats .bar{width:100%;background:#edf0f6;margin-top:10px;height:4px;border-radius:4px}.bar i{display:block;height:100%;border-radius:inherit}article{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(370px,1fr);align-items:start;gap:16px}section>div:first-child,aside>div:first-child{padding:18px 20px 14px}.filters{display:flex;gap:8px;flex-wrap:wrap;padding:0 20px 16px}.filters>*{font-size:13px;min-width:0;border:1px solid var(--line);border-radius:7px;padding:7px 10px;background:white}.filters input{flex:1;min-width:125px}.filters select{max-width:155px}.columns,.job{width:100%;display:grid;grid-template-columns:2fr 1.06fr 1.03fr .9fr;align-items:center;text-align:left;padding:11px 20px;gap:10px;font-size:13px;border-top:1px solid #edf0f5}.columns{font-size:12px;background:#f8f9fc;color:var(--muted);padding-block:9px}.columns>:last-child,.job>:last-child{text-align:right}.job>span,.job small{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}.job small{margin-top:2px;font-size:11px}.job:hover{background:#f8faff}.job[aria-current=true]{box-shadow:inset 3px 0 var(--blue);background:#eef1ff}.mono{font:600 13px ui-monospace,"SFMono-Regular",Consolas,monospace}.pill{display:inline-flex;align-items:center;gap:6px;background:#eef1f6;color:#536077;border-radius:7px;padding:4px 8px;font-size:12px;white-space:nowrap}.pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.review,.completed,.done{color:var(--teal);background:#e6f7f0}.active,.running{color:var(--blue);background:#e9edff}.failed,.error,.escalate,.blocked{color:var(--red);background:#fceef1}.unverified,.stalled{color:var(--warn);background:#fff3df}.page{padding:12px 18px;border-top:1px solid var(--line)}.page button{border:1px solid var(--line);border-radius:6px;padding:3px 12px}button:disabled{opacity:.4;cursor:default}aside .block{padding:15px 20px;border-top:1px solid var(--line)}.block p{margin-top:5px}.flow{margin:12px 0 2px;background:radial-gradient(#d9dfeb .8px,transparent 1px) 0 0/12px 12px,#f7f9fc;border:1px solid #e6eaf1;border-radius:10px;overflow:auto}.flow svg{display:block;margin:auto;max-width:100%}.pair{display:grid;grid-template-columns:repeat(3,1fr);row-gap:13px;margin-top:12px}.pair b{display:block;font-size:16px}.log{display:flex;gap:10px;overflow:auto;margin-top:12px;align-items:center}.log div{flex:none;padding:7px 10px;background:#f5f7fb;border-radius:7px;font-size:12px}.log small{display:block;font-size:11px}.empty{padding:38px 20px;text-align:center;color:var(--muted)}footer{padding:18px 0;color:var(--muted);font-size:12px}.detailtop .mono{font-size:16px}.detailtop .muted{margin-top:6px;overflow-wrap:anywhere}
+@media(max-width:990px){article{grid-template-columns:1fr}.stats{gap:8px}.stats>div{padding:12px}.stats b{font-size:23px}.flow svg{max-width:480px;width:100%}}
+@media(max-width:620px){.stats{grid-template-columns:repeat(3,1fr)}.stats>div{padding:10px}.stats>div:first-child{grid-column:span 2}.brand b,.sync span,.intro small{display:none}.filters{padding-inline:12px}.filters select{max-width:112px}.columns,.job{padding-inline:12px;grid-template-columns:1.5fr .85fr .85fr;gap:6px}.columns>:last-child,.job>:last-child{display:none}.job .mono{font-size:12px}.pill{font-size:11px}main{padding-top:16px}h1{font-size:21px}.flow svg{min-width:300px}}
+</style>
+<header><div><div class="brand"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M8 18 26 7v22L8 18Z" stroke="#b8c8ff" stroke-width="2.2"/><circle cx="8" cy="18" r="5" fill="#71e3bd"/><circle cx="26" cy="7" r="5" fill="#fff"/><circle cx="26" cy="29" r="5" fill="#9dafff"/></svg>DSH <b>CODEX / LOCAL</b></div><div class="sync"><span id="time"></span><button id="refresh">刷新</button></div></div></header>
+<main>
+<div class="row intro"><h1>协作看板</h1><small>本地只读 · 最近 100 条任务 · 时间按本机时区显示</small></div>
+<div class="stats" id="stats"></div>
+<article><section><div class="row"><h2>任务记录</h2><small id="count"></small></div>
+<div class="filters"><input type="search" id="search" placeholder="搜索任务 ID 或项目" aria-label="搜索任务"><select id="mode" aria-label="筛选类型"><option value="">全部类型</option><option value="swarm">Swarm</option><option value="tree">项目隔离</option><option value="single">单成员</option></select><select id="status" aria-label="筛选状态"><option value="">全部状态</option></select></div>
+<div class="columns"><span>任务 / 项目</span><span>执行 / 模型</span><span>状态</span><span>最近更新</span></div>
+<div id="jobs"></div><div class="page row"><button id="prev">上一页</button><small id="pages"></small><button id="next">下一页</button></div></section>
+<aside id="detail" aria-live="polite"></aside></article>
+<footer>“等待验收”表示独立检查通过，仍需 Codex 确认。主会话操作仅统计显式返工、取证和取消，不含推理或 token 用量。未记录的数据以 — 显示。</footer>
+</main>
+<script type="application/json" id="records">__BOARD_DATA__</script>
+<script>
+const $=id=>document.getElementById(id), {rows,at}=JSON.parse($("records").textContent);
+const labels={running:"执行中",completed:"已完成",review:"等待验收",unverified:"未验证",escalate:"请求接管",failed:"失败",blocked:"受阻",cancelled:"已取消",stalled:"可能停滞",incomplete:"不完整"};
+const kinds={text:"文本",edit:"编辑",repair:"修复",inspect:"分析"}, stages={waiting:"等待",done:"完成",active:"执行中",error:"异常"};
+const actions={submit:"派发",start:"启动",baseline:"基线",worker:"执行",verify:"验证",publish:"工作树",schedule:"调度",reply:"答复",finish:"结束",followup:"返工",evidence:"取证",cancel:"取消"};
+const safe=x=>String(x??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const time=t=>new Date(t*1000).toTimeString().slice(0,8), day=t=>new Date(t*1000).toLocaleDateString("zh-CN",{month:"2-digit",day:"2-digit"});
+const pill=r=>'<span class="pill '+safe(r.status)+'">'+safe(labels[r.status])+'</span>';
+const pairs=values=>'<div class="pair">'+values.map(([k,v])=>'<div><small>'+k+'</small><b>'+safe(v)+'</b></div>').join("")+'</div>';
+const total=rows.length;
+$("time").textContent=day(at)+"  "+time(at)+" 更新";
+const tally=f=>rows.filter(f).length;
+$("stats").innerHTML=[["近期任务",total,"#465ad0"],["执行中",tally(r=>r.status==="running"),"#4588d4"],["等待验收",tally(r=>r.status==="review"),"#1c9777"],["请求接管",tally(r=>r.status==="escalate"),"#cb4762"],["复用会话的任务",tally(r=>r.resumed>0),"#885dc7"]].map(([t,n,c])=>'<div><small>'+t+'</small><b>'+n+'</b><div class="bar"><i style="width:'+n*100/Math.max(1,total)+'%;background:'+c+'"></i></div></div>').join("");
+function flow(nodes){
+ if(!nodes.length)return '<p class="muted">单成员任务，没有依赖边。</p>';
+ const depth=(i,seen=[])=>seen.includes(i)||!nodes[i]?0:Math.max(0,...nodes[i].parents.map(p=>1+depth(p-1,[...seen,i])));
+ const layers=nodes.map((_,i)=>depth(i)), levels=Math.max(...layers)+1;
+ const coords=nodes.map((n,i)=>{const k=layers[i], peers=layers.map((v,j)=>v===k?j:-1).filter(x=>x>=0);return {x:24+ (levels===1?0:328*k/(levels-1)), y:24+peers.indexOf(i)*54, index:i}});
+ const many=levels===1, height=54*Math.max(...layers.map(k=>layers.filter(v=>v===k).length));
+ const w=many?350:levels>3?86:105;
+ coords.forEach(p=>p.x=many?202:w/2+10+(384-w)*layers[p.index]/(levels-1));
+ let out='<div class="flow"><svg viewBox="0 0 404 '+height+'" role="img" aria-label="成员依赖图"><defs><marker id="arr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#8092bd"/></marker></defs>';
+ nodes.forEach((n,i)=>n.parents.forEach(j=>{const a=coords[j-1],b=coords[i];if(!a)return; const m=(a.x+b.x)/2;out+='<path d="M'+(a.x+w/2)+' '+a.y+' C'+m+' '+a.y+' '+m+' '+b.y+' '+(b.x-w/2-2)+' '+b.y+'" fill="none" stroke="#8092bd" stroke-width="1.5" marker-end="url(#arr)"/>'}));
+ nodes.forEach((n,i)=>{const {x,y}=coords[i],color={done:"#168462",error:"#ba3449",active:"#4355ca",waiting:"#738099"}[n.phase];out+='<g transform="translate('+x+','+y+')"><title>'+safe(n.name)+' · '+n.turns+' 轮 · '+n.tools+' 次工具调用</title><rect x="'+(-w/2)+'" y="-19" width="'+w+'" height="40" rx="7" fill="white" stroke="'+color+'"/><text text-anchor="middle" fill="#1e2c42" font-size="12" y="-2">'+safe(n.name.length>12&&!many?n.name.slice(0,10)+"…":n.name)+'</text><text text-anchor="middle" fill="'+color+'" font-size="10" y="13">'+safe(n.model)+' · '+stages[n.phase]+'</text></g>'});
+ return out+'</svg></div>';
+}
+function detail(r){
+ if(!r)return '<div class="empty">请选择一条任务</div>';
+ const effort={max:"Max 已确认",unknown:"—",partial:"部分确认",configured:"仅配置 Max"}[r.effort];
+ const head='<div class="detailtop"><div class="row"><span class="mono">'+safe(r.id)+'</span>'+pill(r)+'</div><p class="muted">'+safe(r.project)+' · '+(r.projectMode?'项目隔离':'独立快照')+' · '+safe(kinds[r.mode])+' · '+safe(r.model)+'</p></div>';
+ const dep='<div class="block"><div class="row"><h3>成员与依赖</h3><small>'+r.members.length+' 个协作成员</small></div>'+flow(r.members)+pairs([["跨任务恢复",r.resumed],["连接复用",r.pool_hits],["成员协商",r.exchanges]])+'</div>';
+ const verify='<div class="block"><div class="row"><h3>执行与验收</h3><small>'+safe(effort)+' · '+r.confirmed+'/'+r.turns+' 轮</small></div>'+pairs([["检查通过",r.expected!=null?(r.passed??0)+"/"+r.expected:null],["独立审查",r.review?"通过":null],["构建",r.build==null?null:r.build===0?"通过":"失败"],["执行轮数",r.rounds],["执行耗时",r.seconds?r.seconds+" s":null],["自动返工",r.retries]])+(r.checkout?'<p class="muted">已生成持久 Git 工作树</p>':'')+'</div>';
+ const timeline='<div class="block"><h3>主会话操作</h3>'+pairs([["要求返工",r.followups],["取证",r.evidence],["请求取消",r.cancel]])+(r.trace.length?'<div class="log">'+r.trace.map(([a,t])=>'<div>'+actions[a]+'<small>'+time(t)+'</small></div>').join("")+'</div>':'<p class="muted">此任务没有操作记录</p>')+'</div>';
+ return head+dep+verify+timeline;
+}
+for(const [v,k] of Object.entries(labels))$("status").add(new Option(k,v));
+let page=0,selected=location.hash.slice(1);
+try{let state=JSON.parse(sessionStorage.getItem("view")||"{}");for(let k of ["search","mode","status"])$(k).value=state[k]||"";page=state.page||0}catch{}
+function draw(){
+ const q=$("search").value.toLowerCase(),s=$("status").value,m=$("mode").value;
+ const filtered=rows.filter(r=>(!s||s===r.status)&&(!q||(r.id+' '+r.project).toLowerCase().includes(q))&&(!m||(m==="tree"?r.projectMode:m==="swarm"?!!r.members.length:!r.members.length)));
+ const count=Math.max(1,Math.ceil(filtered.length/8));page=Math.min(page,count-1);
+ const part=filtered.slice(page*8,page*8+8);
+ const current=part.find(r=>r.id===selected)||part[0];selected=current?.id||"";
+ $("count").textContent=filtered.length+" 条";$("pages").textContent=(page+1)+" / "+count;$("prev").disabled=!page;$("next").disabled=page>=count-1;
+ $("jobs").innerHTML=part.map(r=>'<button class="job" aria-current="'+(r.id===selected)+'" data-key="'+safe(r.id)+'"><span><b class="mono">'+safe(r.id)+'</b><small>'+safe(r.project)+(r.projectMode?" · 项目":"")+'</small></span><span>'+(r.members.length?"Swarm × "+r.members.length:kinds[r.mode])+'<small>'+safe(r.model)+(r.effort==="max"?" · Max":"")+'</small></span><span>'+pill(r)+'</span><span>'+time(r.updated)+'<small>'+day(r.updated)+'</small></span></button>').join("")||'<div class="empty">未找到符合条件的任务</div>';
+ $("detail").innerHTML=detail(current);
+ const log=document.querySelector(".log");if(log)log.scrollLeft=log.scrollWidth;
+ try{sessionStorage.setItem("view",JSON.stringify({page,search:$("search").value,mode:m,status:s}));history.replaceState(null,"","#"+selected)}catch{}
+}
+$("jobs").onclick=e=>{const id=e.target.closest("button")?.dataset.key;if(id){selected=id;draw();if(innerWidth<991)$("detail").scrollIntoView({behavior:"smooth"})}};
+$("prev").onclick=()=>{page--;draw()};$("next").onclick=()=>{page++;draw()};
+for(const k of ["search","status","mode"])$(k).oninput=()=>{page=0;draw()};
+$("refresh").onclick=()=>location.reload();draw();
+if(location.protocol==="file:")setInterval(()=>{if(!document.hidden&&!["INPUT","SELECT"].includes(document.activeElement.tagName))location.reload()},rows.some(r=>r.status==="running")?6000:30000);
+</script></html>

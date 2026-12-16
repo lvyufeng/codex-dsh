@@ -1,0 +1,78 @@
+"""Regression tests for user-level MCP registration and Codex dispatch policy."""
+
+import sys
+import tomllib
+
+import pytest
+
+import setup_mcp
+import setup_policy
+
+
+def test_offline_idempotence(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text("# keep\n[mcp_servers.other]\ncommand='other'\n")
+    value = setup_mcp.registration(tmp_path)
+    setup_mcp.install_offline(config, value)
+    before = config.read_bytes()
+    setup_mcp.install_offline(config, value)
+    assert config.read_bytes() == before and before.startswith(b"# keep")
+    assert tomllib.loads(config.read_text())["mcp_servers"] == dict(
+        other=dict(command="other"), dsh=value
+    )
+
+
+def test_preserve_conflicting_server(tmp_path):
+    config = tmp_path / "config.toml"
+    original = "[mcp_servers.dsh]\ncommand='custom'\n"
+    config.write_text(original)
+    with pytest.raises(ValueError):
+        setup_mcp.install_offline(config, setup_mcp.registration(tmp_path))
+    assert config.read_text() == original
+
+
+def test_remove_old_fallback_preserve_surrounding_text(tmp_path):
+    target = tmp_path / "AGENTS.md"
+    target.write_text(
+        "# Before\n"
+        + setup_policy.HEADING
+        + "\n同一复杂目标用 dsh_swarm 一次指定目标。插件未加载时用 ~/.local/bin/codex-dsh。\n# After\nKeep\n"
+    )
+    setup_policy.install(tmp_path)
+    updated = target.read_text()
+    assert "原生 MCP" in updated and "~/.local/bin" not in updated
+    assert updated.startswith("# Before") and updated.endswith("# After\nKeep\n")
+    setup_policy.install(tmp_path)
+    assert target.read_text() == updated
+
+
+def test_block_cli_before_dispatch(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parent / "plugins/dsh"))
+    import cli
+
+    monkeypatch.setenv("CODEX_THREAD_ID", "example")
+    monkeypatch.setattr(sys, "argv", ["codex-dsh", "swarm"])
+    with pytest.raises(ValueError, match="native DSH MCP"):
+        cli.main()
+
+
+def test_upgrade_server_fingerprint_preserves_customizations(tmp_path):
+    value = setup_mcp.registration(tmp_path)
+    old = f'[mcp_servers.dsh]\ncommand="{value["command"]}"\nargs=["serve"]\nstartup_timeout_sec=20\ntool_timeout_sec=1140\n'
+    assert setup_mcp.validate(old, value)
+    assert setup_mcp.validate(old + 'env.CODEX_DSH_MCP_VERSION="0.6.0"\n', value)
+    for setting in ('env.OTHER="custom"', "enabled=false"):
+        with pytest.raises(ValueError):
+            setup_mcp.validate(old + setting, value)
+
+
+def test_named_teams_migration(tmp_path):
+    target = tmp_path / "AGENTS.md"
+    old = setup_policy.POLICY.replace(setup_policy.TEAM_GUIDANCE, "")
+    target.write_text(setup_policy.HEADING + "\n\n" + old + "\n")
+    setup_policy.install(tmp_path)
+    setup_policy.install(tmp_path)
+    assert target.read_text().count(setup_policy.TEAM_GUIDANCE) == 1
+    assert "仅用原生 MCP" in target.read_text()
