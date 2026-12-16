@@ -21,6 +21,13 @@ import swarm
 import project_tree
 from recovery import rounds
 from checks import syntax_errors
+from verification import (
+    CONTRACT,
+    contract_source,
+    python_path,
+    supplied_tests,
+    verification_kind,
+)
 from brief import brief
 
 from projects import JOBS as LAB, prepare, freeze, put
@@ -193,7 +200,7 @@ def linux_verifier(case, td, node):
     return cmd, {
         "PATH": "/usr/bin:/bin",
         "HOME": "/tmp",
-        "PYTHONPATH": "/packages:/src",
+        "PYTHONPATH": python_path(case, "/src") + ":/packages",
     }
 
 
@@ -252,7 +259,12 @@ def mac_verifier(case, td, node, scratch):
         )
         if case.get("select"):
             cmd.extend(["-k", case["select"]])
-    return cmd, {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "PYTHONPATH": td}
+    return cmd, {
+        "PATH": "/usr/bin:/bin",
+        "HOME": tmp,
+        "TMPDIR": tmp,
+        "PYTHONPATH": python_path(case, td),
+    }
 
 
 def verify(case, files):
@@ -279,11 +291,22 @@ def verify_step(case, files):
     ):
         root = Path(td)
         snapshot = case["_snapshot"]
+        if case.get("examples"):
+            tests = list(
+                case.get("matched_tests") or ([case["test"]] if case["test"] else [])
+            )
+            tests.append(CONTRACT)
+            case = dict(case, test=tests[0], matched_tests=tests)
         if case.get("project"):
             project_tree.populate(snapshot, root, case)
         else:
             for path in [case["test"], *case["support"], *case["context"]]:
-                put(root, path, (snapshot / path).read_bytes())
+                if path not in files and not (
+                    path == CONTRACT and case.get("examples")
+                ):
+                    put(root, path, (snapshot / path).read_bytes())
+        if case.get("examples"):
+            put(root, CONTRACT, contract_source(case["examples"]))
         for path, body in files.items():
             put(root, path, body)
         node = not case["test"].endswith(".py")
@@ -427,7 +450,7 @@ def run(case, model, root=None, revision=None):
     original = {name: (snapshot / name).read_bytes() for name in case["files"]}
     editable = case["files"] + case["create"]
     permitted = set(editable + case["context"])
-    checked = bool(case["test"] or case.get("build_target"))
+    checked = bool(case["test"] or case.get("build_target") or case.get("examples"))
     if revision:
         red = json.loads((root / "baseline.json").read_text())
     else:
@@ -438,7 +461,7 @@ def run(case, model, root=None, revision=None):
     if (
         (
             case.get("matched_tests")
-            or (case.get("automatic") and case.get("create") and case.get("test"))
+            or (case["mode"] == "edit" and case.get("create") and case.get("test"))
         )
         and (
             not (red.get("passed", 0) + red.get("failed", 0))
@@ -484,7 +507,9 @@ def run(case, model, root=None, revision=None):
     previous = ""
     retry_file = None
     session = None
-    feedback = "" if case.get("matched_tests") else red.get("tail", "")
+    feedback = (
+        "" if case.get("matched_tests") or case.get("examples") else red.get("tail", "")
+    )
     total = 0
     if revision:
         history = json.loads((root / "attempts.json").read_text())
@@ -630,8 +655,27 @@ def run(case, model, root=None, revision=None):
                         errors
                     )
                 elif not checked:
-                    status = "unverified"
-                    break
+                    supplied = [] if case.get("patch_only") else supplied_tests(changed)
+                    if not supplied:
+                        status = "unverified"
+                        break
+                    if (root / "view.json").exists():
+                        dashboard.event(root, "verify")
+                    result = verify(
+                        dict(
+                            case, test=supplied[0], matched_tests=supplied, _self=True
+                        ),
+                        candidate,
+                    )
+                    row["self_tests"] = result
+                    if result["code"] == 0 and result["passed"] > 0:
+                        status = "unverified"
+                        break
+                    if result["code"] != 1 or not result["failed"]:
+                        stop = "patch tests inconclusive"
+                        break
+                    feedback = f"Patch tests: {result['failed']} failed. Fix the implementation. Do not weaken tests."
+
                 else:
                     if (root / "view.json").exists():
                         dashboard.event(root, "verify")
@@ -646,13 +690,14 @@ def run(case, model, root=None, revision=None):
                     if (
                         result["code"] == 0
                         and result["passed"] > 0
+                        and result["passed"] >= len(case.get("examples") or [])
                         and result["passed"] == target
                     ):
                         status = "review"
                         break
                     feedback = (
                         f"Local companion tests: {result['failed']} failed and {result['passed']} passed. Recheck the requested behavior and edge cases."
-                        if case.get("matched_tests")
+                        if case.get("matched_tests") or case.get("examples")
                         else result["tail"]
                     )
                     if result["code"] != 1 or not result["failed"]:
@@ -730,6 +775,8 @@ def run(case, model, root=None, revision=None):
         stop=None if status in {"review", "unverified"} else stop,
         attempts=rounds(history),
         matched_tests=case.get("matched_tests", []),
+        examples=len(case.get("examples") or []),
+        verification_kind=verification_kind(case, history[-1]),
         auto_unavailable=case.get("auto_unavailable", False),
         tokens=total,
         usage_complete=all(

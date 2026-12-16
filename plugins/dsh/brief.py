@@ -70,6 +70,15 @@ def brief(root):
         packet["tests"] = f"{prior}->{result['passed']}/{report['expected']}"
     elif result:
         packet["tests"] = f"{result['passed']}/{report['expected'] or '?'}"
+    if report.get("examples"):
+        packet["examples"] = report["examples"]
+    if last.get("self_tests"):
+        own = last["self_tests"]
+        packet["self_tests"] = {
+            "passed": own["passed"],
+            "failed": own["failed"],
+            "code": own["code"],
+        }
     if report.get("matched_tests"):
         packet["auto_tests"] = clean(", ".join(report["matched_tests"]), 130)
     if report.get("auto_unavailable"):

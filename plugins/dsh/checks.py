@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 
 _ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C"}
@@ -27,6 +28,27 @@ def _run(cmd, data):
         return None
 
 
+def markdown_error(data):
+    """Check fenced blocks in Markdown prose, ignoring content inside them."""
+    fence = None
+    for line_no, line in enumerate(data.splitlines(), 1):
+        if fence:
+            token, start = fence
+            candidate = line.lstrip(b" ")
+            if (
+                len(line) - len(candidate) <= 3
+                and candidate.startswith(token)
+                and not candidate[len(token) :].lstrip(token[:1]).strip(b" \t")
+            ):
+                fence = None
+        else:
+            match = re.match(rb" {0,3}(```+|~~~+)(.*)", line)
+            if match and not (match[1].startswith(b"`") and b"`" in match[2]):
+                fence = (match[1], line_no)
+    if fence:
+        return f"unclosed Markdown fence at line {start}"
+
+
 def syntax_errors(files: dict[str, bytes], checked=None) -> list[str]:
     errors = []
     for path, data in files.items():
@@ -45,6 +67,8 @@ def syntax_errors(files: dict[str, bytes], checked=None) -> list[str]:
                 msg = f"Python syntax error{loc}"
             except (ValueError, UnicodeError, TypeError):
                 msg = "invalid Python source"
+        elif lower.endswith(".md"):
+            msg = markdown_error(data)
         elif lower.endswith(".json"):
             try:
                 json.loads(data)

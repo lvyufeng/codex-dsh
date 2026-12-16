@@ -10,6 +10,8 @@ The plugin returns a compact summary, check counts and a small patch inline. The
 
 The user policy delegates eligible work before broad investigation or editing. Two optional [local hooks](docs/installation.md#delegation-hooks) remind Codex at task start and intercept the first direct edit once if it skipped delegation. They never send code to a model.
 
+**Verification in 0.10.0** — Auto and explicit edits search for companion tests. For Python code with no existing tests, supply [independent examples](docs/usage.md#independent-examples-and-patch-supplied-tests). To skip executable checks on a single job, use `mode="patch"`. Patch-supplied tests stay separate from independent checks.
+
 ## How it works
 
 ```mermaid

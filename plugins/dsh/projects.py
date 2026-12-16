@@ -3,6 +3,7 @@
 from pathlib import Path
 import os
 import re
+from verification import validate_examples
 import subprocess
 
 JOBS = Path.home() / ".local/state/codex-dsh/jobs"
@@ -156,16 +157,25 @@ def companion_tests(directory, files, excluded, remaining):
         elif path.suffix in {".js", ".mjs", ".cjs"} and not path.stem.endswith(
             (".test", ".spec")
         ):
-            names = [f"{path.stem}.{kind}{path.suffix}" for kind in ("test", "spec")]
+            names = [
+                f"{path.stem}.{kind}{ext}"
+                for kind in ("test", "spec")
+                for ext in (".js", ".mjs", ".cjs")
+            ]
         else:
             continue
         folders = {
             path.parent,
+            Path("test"),
             Path("tests"),
             Path("tests/unit"),
             Path("tests") / path.parent,
+            Path("tests/unit") / path.parent,
             path.parent / "__tests__",
         }
+        if path.parent.parts[:1] == ("src",) and len(path.parent.parts) > 1:
+            rest = Path(*path.parent.parts[1:])
+            folders |= {Path("tests") / rest, Path("tests/unit") / rest}
         candidates = {
             str(parent / name) for parent in folders for name in names
         } - excluded
@@ -212,6 +222,11 @@ def prepare(raw):
     select = case.setdefault("select", "")
     mode = case.get("mode", "auto")
     case["automatic"] = mode == "auto"
+    if mode == "patch":
+        if test or case.get("examples") is not None or case.get("build_target"):
+            raise ValueError("Patch-only mode cannot request executable verification")
+        case["patch_only"] = True
+        mode = "edit"
     if mode == "auto":
         mode = "repair" if test and not create else "edit"
     if mode not in {"repair", "inspect", "edit"} or not (files or create):
@@ -262,7 +277,8 @@ def prepare(raw):
         contents[name] = source(directory, ref, name, remaining)
         remaining -= len(contents[name])
     if (
-        case["automatic"]
+        mode == "edit"
+        and not case.get("patch_only")
         and not (test or select or support or case.get("build_target"))
         and base == "WORKTREE"
         and (files or create)
@@ -276,6 +292,7 @@ def prepare(raw):
             case["support"] = case["matched_tests"][1:]
     if case["isolation"] == "project":
         contents = expand(case, directory, contents)
+    validate_examples(case, contents)
     return case, contents
 
 

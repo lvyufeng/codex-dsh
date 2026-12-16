@@ -8,6 +8,8 @@
 
 默认先把可委派的工作交给 DSH，再开展大范围调查或直接编辑。启用[本地钩子](docs/installation.md#delegation-hooks)后，开发任务开始时会提示派发，跳过委派时首次直接编辑会被拦一次。钩子本身不会向模型发送代码。
 
+**0.10.0 验证更新**　自动模式和显式编辑都会查找配套测试。无现成测试时可传入 [Python 验收样例](docs/usage.md#independent-examples-and-patch-supplied-tests)。随补丁提交的测试单列为自测。单任务要跳过执行测试时请用 `mode="patch"`。
+
 ## 快速安装
 
 已验证的环境为 Linux、Git、Python 3.12、支持插件的 Codex CLI 和已配置的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。**目前要求 DSH Web 配置中有 Octopus 提供商和支持 Max 的模型路由。** 安装前请查看[环境要求](docs/installation.md#prerequisites)。

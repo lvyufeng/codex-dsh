@@ -189,6 +189,13 @@ def describe(root):
         projectMode=bool(task.get("project") or header.get("projectMode")),
         checkout=(root / "checkout.json").is_file(),
         review=last.get("review") == "PASS",
+        verification=label(report.get("verification_kind")),
+        self_tests=last.get("self_tests", {}).get("passed"),
+        documentation=bool(task.get("files") or task.get("create"))
+        and all(
+            path.lower().endswith((".md", ".mdx", ".rst"))
+            for path in task.get("files", []) + task.get("create", [])
+        ),
         rounds=rounds(history),
         retries=max(0, rounds(history) - 1 - followups) if observed else None,
         followups=followups,
@@ -250,7 +257,7 @@ def metering(jobs, refresh, rows):
     if (
         not refresh
         and isinstance(cached, dict)
-        and "short_waits" in cached
+        and "cold_requests" in cached
         and time.time() - cached.get("at", 0) < 60
     ):
         return cached
@@ -279,6 +286,19 @@ def metering(jobs, refresh, rows):
                     "running",
                 )
             }
+            patches = [
+                r
+                for r in recent
+                if r["mode"] in ("edit", "repair")
+                and r["status"] in ("review", "unverified")
+            ]
+            code = [r for r in patches if not r["documentation"]]
+            summary["outcomes"].update(
+                code=len(code),
+                documents=len(patches) - len(code),
+                independently_checked=sum(r["status"] == "review" for r in code),
+                self_checked=sum(bool(r["self_tests"]) for r in code),
+            )
             summary["outcomes"]["truncated"] = sum(r["truncated"] for r in recent)
             summary["outcomes"]["continued"] = sum(r["continued"] for r in recent)
             with tempfile.NamedTemporaryFile(

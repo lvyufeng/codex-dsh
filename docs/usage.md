@@ -43,9 +43,28 @@ Automatic verification supports a pytest file or Node's built-in test runner. Th
 
 ### Automatic verification
 
-For an auto-mode edit or creation of working files without a supplied test or Make target, the plugin looks for up to six unambiguous companion tests. Examples include `tests/test_money.py` for `money.py` and `price.test.js` for `price.js`. Discovery uses a fixed set of sibling and test directories. Ambiguous filenames, links, mixed test runtimes and files outside the selection budget are skipped. A discovered check can start green. When a new module prevents test collection before creation, auto mode reruns the frozen tests on the candidate. A result such as `?->3/3` means the baseline was unavailable. Explicit repair mode still requires a reproduced failure. The response identifies the matched tests. The local runner keeps these files out of the worker directory and sends counts instead of raw companion-test failures. A passing companion suite covers only the tests named in the result.
+For auto and explicit edit jobs on working files without a supplied test or Make target, the plugin looks for up to six unambiguous companion tests. Examples include `tests/test_money.py` for `money.py` and `price.test.js` for `price.js`. Discovery uses a fixed set of sibling and test directories. Ambiguous filenames, links, mixed test runtimes and files outside the selection budget are skipped. A discovered check can start green. When a new module prevents test collection before creation, auto mode reruns the frozen tests on the candidate. A result such as `?->3/3` means the baseline was unavailable. Explicit repair mode still requires a reproduced failure. The response identifies the matched tests. The local runner keeps these files out of the worker directory and sends counts instead of raw companion-test failures. A passing companion suite covers only the tests named in the result.
 
-If no test is matched, unmetered ACP auto jobs with one to three stage-one writers and no reviewer add an independent blind reviewer. Explicit review criteria remain preferable. A reviewer PASS alone leaves the job unverified. Use an explicit test for repairs. Use `mode="edit"` on dsh_submit to bypass automatic discovery and review. Never use automatic verification with untrusted code.
+If no test is matched, unmetered ACP auto jobs with one to three stage-one writers and no reviewer add an independent blind reviewer. Explicit review criteria remain preferable. A reviewer PASS alone leaves the job unverified. Use an explicit test for repairs. In 0.10.0, `mode="edit"` also discovers tests. To skip executable tests and automatic review on dsh_submit, use `mode="patch"`. Static checks still run. Never use automatic verification with untrusted code.
+
+### Independent examples and patch-supplied tests
+
+When the task specifies the expected behavior of a synchronous Python function, Codex can give `dsh_submit`, a batch item or `dsh_swarm` up to 16 examples. Each entry names a selected Python file, public function, positional arguments and expected JSON result. Use a trusted workspace. Include edge cases that follow from the requirements.
+
+```json
+{
+  "task": "Implement triple(n) for all integers.",
+  "workspace": "/absolute/path/to/project",
+  "create": ["triple.py"],
+  "examples": [["triple.py", "triple", [-2], -6], ["triple.py", "triple", [0], 0]]
+}
+```
+
+The runner materializes examples only inside the isolated verifier, alongside any selected Python tests. Tests use JSON serialization with sorted keys for exact comparison. Use edit mode for an explicit Python test with examples. Examples are limited to 8,192 serialized characters and cannot be combined with a test selector or Make target. Repairs continue to require a reproduced failure. Failed example checks return counts to the worker without exposing private cases. Never infer expected values from a candidate.
+
+Discovery checks exact filenames including mirrored `src` paths, `test/`, `tests/unit/` and JS test extensions. For Python auto checks, the verifier adds the snapshot's src and selected module directories to its import path. It does not read missing dependencies from the live workspace.
+
+When no independent check is available, up to six changed pytest or Node test files of one runtime can run inside the verifier. A passing result appears as `self_tests` with status `unverified`. It cannot establish independent acceptance. Markdown edits receive a static check for unclosed top-level fenced blocks. Review prose and links separately.
 
 ## Project workspaces and local builds
 
@@ -78,6 +97,8 @@ The activity log counts explicit follow-up, evidence and cancellation requests. 
 ### Optional Astra accounting
 
 The device owner can enable the rolling hour panel by creating the empty marker `~/.config/codex-dsh/astra-metrics`. It is disabled by default. The dashboard reads local Codex primary Astra rollout files through the read-only state index. It persists only aggregate counts in the report and in `astra-hour.json` beside it. Remove the marker and refresh the dashboard to hide the panel. Remove the aggregate file separately if no longer needed.
+
+The panel flags requests with at least 65,536 input tokens and at most 10% cached input. It counts a low-hit first request separately when a previous completed turn and the subsequent turn start are both visible. The numbers describe observed usage. They cannot establish eviction, billing or savings. The code patch denominator includes review and unverified candidates, excluding documentation-only changes. Patch-supplied tests are displayed separately.
 
 The panel sums uncached input plus output across active main sessions, including the one viewing it. Cached input appears separately. Reasoning tokens are already part of output. Dispatch share counts tool-call records with at least one directly detectable submit, batch or swarm call divided by all tool-call records. The tracker filters common string and comment examples, matches helper results against recent job IDs and submission times and carries dispatch context across Code Mode waits. Calls grouped in a single record count once. Detection remains approximate. Helpers without visible job IDs may be missed. Mixed tool results may contribute unrelated characters to the discovery volume.
 

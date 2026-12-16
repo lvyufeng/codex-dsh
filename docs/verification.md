@@ -85,3 +85,11 @@ The dashboard was checked in a browser with separate all-session and other-sessi
 A live Codex client listed both plugin hooks as trusted after explicit owner approval. The first recognized direct write in a turn already in progress was denied once. Its earlier delegation predated activation. Packaged command tests exercise opt-out, turn isolation, one-shot denial and successful pass-through after native dispatch attempts. This checks routing behavior, not long-term adoption.
 
 On a generated 64-line test file, the older patch excerpt required three native MCP reads totaling 3,464 serialized characters. The review source returned the complete diff in one read of 3,082 characters. The main session independently ran the tests. A separate Swarm development job encountered a prompt failure and required takeover. Neither the read count nor the response length estimates end-to-end Astra tokens.
+
+## Cache measurements and independent checks in 0.10.0
+
+A synthetic rollout with a prior turn outside the reporting window, duplicate usage events, a warm request and a short uncached request verifies the long-request and cross-turn counters. The counters cover measured input and cached input. A low hit rate alone cannot identify the provider's retention policy.
+
+One native MCP batch ran three isolated tasks, each with a confirmed Max setting. Flash created a Python function without an existing test and passed three independent examples. M4 edited a nested module in explicit edit mode. Discovery found the mirrored pytest file under tests/unit and the score improved from one to three of three. Flash created a function and two tests in the same patch. Both ran successfully and the patch retained unverified status. The examples are synthetic. They do not estimate production verification rates.
+
+An earlier development run found a companion module whose imports were unavailable inside the selected snapshot. The runner escalated that job. Offline tests cover imports from selected subdirectories, frozen examples during retry, standalone patch tests, invalid contracts, and the static-only mode. Selected snapshots may still lack project dependencies. Supply appropriate context or use project isolation when needed.

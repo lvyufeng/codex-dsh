@@ -45,6 +45,11 @@ FIELDS = (
     "lookup_chars",
     "waits",
     "short_waits",
+    "long_requests",
+    "cold_requests",
+    "cold_uncached",
+    "cold_resumes",
+    "cold_resume_uncached",
 )
 
 
@@ -70,6 +75,7 @@ def measure(lines, since, now, submitted=None):
     submitted = submitted or {}
     totals = Counter()
     previous = None
+    completed = resuming = False
     pending = {}
     observed = set()
     yielded = {}
@@ -94,6 +100,14 @@ def measure(lines, since, now, submitted=None):
             t = datetime.fromisoformat(
                 obj["timestamp"].replace("Z", "+00:00")
             ).timestamp()
+            # Keep boundary state across the reporting window without charging
+            # requests outside it. An absent predecessor gives no resume evidence.
+            if event == "task_complete":
+                completed, resuming = True, False
+            elif event == "task_started":
+                resuming, completed = completed, False
+            elif event == "turn_aborted":
+                completed = resuming = False
             if event == "token_count":
                 info = e.get("info") or {}
                 row = info.get("last_token_usage")
@@ -103,6 +117,7 @@ def measure(lines, since, now, submitted=None):
                 if cumulative and previous == cumulative:
                     continue
                 previous = cumulative
+                resumed, resuming = resuming, False
                 if not since <= t < now:
                     continue
                 inp = int(row["input_tokens"])
@@ -110,6 +125,14 @@ def measure(lines, since, now, submitted=None):
                 out = int(row["output_tokens"])
                 if not 0 <= cached <= inp or out < 0:
                     continue
+                if inp >= 65536:
+                    totals["long_requests"] += 1
+                    if cached * 10 <= inp:
+                        totals.update(cold_requests=1, cold_uncached=inp - cached)
+                        if resumed:
+                            totals.update(
+                                cold_resumes=1, cold_resume_uncached=inp - cached
+                            )
                 totals.update(
                     requests=1, uncached=inp - cached, cached=cached, output=out
                 )

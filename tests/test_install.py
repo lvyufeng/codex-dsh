@@ -112,3 +112,11 @@ def test_delegate_before_editing_upgrade(tmp_path):
         + "\n\ncustom\n"
     )
     assert "首次直接编辑" in setup_policy.POLICY
+
+
+def test_upgrade_adds_independent_examples(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(setup_policy.HEADING + "\n" + setup_policy.VERSION_090 + "\n")
+    setup_policy.install(tmp_path)
+    setup_policy.install(tmp_path)
+    assert path.read_text().count("examples=[[") == 1

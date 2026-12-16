@@ -49,6 +49,10 @@ Codex requires separate trust for the two bundled [hook definitions](../plugins/
 
 The handler reads the hook event locally. It starts no worker, makes no network calls and stores only empty per-turn markers named by a hash under `PLUGIN_DATA/routing`. Prompt events remove markers older than a day. With missing identifiers or plugin data it passes through. Shell detection is heuristic. The policy applies even when a client lacks hook support. No hook guarantees successful delegation.
 
+## Optional context management
+
+On supporting Codex clients, [model_post_turn_compact_threshold_percent](https://developers.openai.com/codex/config-reference/) controls automatic history compaction after a response. The installer leaves that user preference alone. A value of 50 targets half the usable window. Compaction can itself cost tokens and can omit details. Keep important constraints in project instructions and evaluate subsequent low-hit input against completed tasks. Use 0 to turn off this additional trigger.
+
 ## Verify
 
 ```sh

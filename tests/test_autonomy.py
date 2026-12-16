@@ -97,7 +97,8 @@ def test_green_edit(tmp_path, monkeypatch):
     assert brief.brief(root)["status"] == "review"
 
 
-def test_companion_tests_run_locally(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["auto", "edit"])
+def test_companion_tests_run_locally(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(run, "LAB", tmp_path)
     (tmp_path / "money.py").write_text("x=1\n")
     (tmp_path / "test_money.py").write_text(
@@ -121,11 +122,33 @@ def test_companion_tests_run_locally(tmp_path, monkeypatch):
 
     monkeypatch.setattr(run, "worker", worker)
     run.run(
-        dict(workspace=str(tmp_path), issue="fix money", files=["money.py"]),
+        dict(
+            workspace=str(tmp_path),
+            issue="fix money",
+            files=["money.py"],
+            mode=mode,
+        ),
         run.MODELS[0],
     )
     result = brief.brief(next(tmp_path.glob("run-*")))
     assert result["tests"] == "0->1/1" and result["auto_tests"] == "test_money.py"
+
+
+@pytest.mark.parametrize(
+    "source,test",
+    [
+        ("src/pkg/x.py", "tests/unit/pkg/test_x.py"),
+        ("x.js", "test/x.test.mjs"),
+    ],
+)
+def test_mirrored_companion_tests(tmp_path, source, test):
+    (tmp_path / source).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / source).write_text("x=1\n")
+    (tmp_path / test).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / test).write_text("x=1\n")
+    case = dict(workspace=str(tmp_path), files=[source])
+    assert run.prepare(case)[0]["test"] == test
+    assert run.prepare(dict(case, mode="edit"))[0]["test"] == test
 
 
 @pytest.mark.parametrize("other", ["test_money.py", "tests/test_money.py"])
@@ -135,14 +158,17 @@ def test_companion_ambiguity_and_symlinks(tmp_path, other):
     (tmp_path / other).write_text("def test_x(): pass")
     case = dict(workspace=str(tmp_path), files=["money.py"])
     assert run.prepare(case)[0]["test"] == other
-    assert run.prepare(dict(case, mode="edit"))[0]["test"] == ""
+    assert run.prepare(dict(case, mode="edit"))[0]["test"] == other
+    assert not run.prepare(dict(case, mode="inspect"))[0]["test"]
     for name in ("test_money.py", "tests/test_money.py"):
         (tmp_path / name).touch()
     assert not run.prepare(case)[0]["test"]
+    assert not run.prepare(dict(case, mode="edit"))[0]["test"]
     for name in ("test_money.py", "tests/test_money.py"):
         (tmp_path / name).unlink()
     (tmp_path / other).symlink_to(tmp_path / "money.py")
     assert not run.prepare(case)[0]["test"]
+    assert not run.prepare(dict(case, mode="edit"))[0]["test"]
 
 
 @pytest.mark.parametrize("test", ["", "test_money.py"])
@@ -175,6 +201,9 @@ def test_create_retries_previously_uncollectable_tests(tmp_path, monkeypatch, te
     result = brief.brief(next(tmp_path.glob("run-*")))
     assert result["status"] == "review" and result["tests"] == "?->1/1"
     assert not (tmp_path / "money.py").exists()
-    assert not run.prepare(
-        dict(workspace=str(tmp_path), create=["money.py"], mode="edit")
-    )[0]["test"]
+    assert (
+        run.prepare(dict(workspace=str(tmp_path), create=["money.py"], mode="edit"))[0][
+            "test"
+        ]
+        == "test_money.py"
+    )

@@ -90,7 +90,7 @@ async def dsh_submit(
     task: str,
     model: Model = "deepseek-v4.1-flash",
     workspace: str = "",
-    mode: Literal["auto", "inspect", "edit", "repair"] = "auto",
+    mode: Literal["auto", "inspect", "edit", "repair", "patch"] = "auto",
     base: str = "WORKTREE",
     files: list[str] | None = None,
     create: list[str] | None = None,
@@ -102,8 +102,9 @@ async def dsh_submit(
     isolation: Literal["snapshot", "project"] = "snapshot",
     share_project: bool = False,
     build_target: str = "",
+    examples: list[list] | None = None,
 ) -> str:
-    """One task. Use absolute workspace and relative paths. Auto finds matching tests. Supply test for repairs. Waits by default."""
+    """One task. Use absolute workspace and relative paths. Edits find tests. Python examples=[[file,func,args,expected]]."""
     request = prepare_request(
         task,
         model,
@@ -119,6 +120,7 @@ async def dsh_submit(
         isolation,
         share_project,
         build_target,
+        examples,
     )
     launched = launch(*request)
     if wait_seconds > 0:
@@ -141,6 +143,7 @@ def prepare_request(
     isolation="snapshot",
     share_project=False,
     build_target="",
+    examples=None,
 ):
     contents = {}
     if not all(
@@ -174,6 +177,7 @@ def prepare_request(
         or isolation == "project"
         or share_project
         or build_target
+        or examples is not None
     ):
         case, contents = prepare(
             dict(
@@ -190,6 +194,7 @@ def prepare_request(
                 isolation=isolation,
                 share_project=share_project,
                 build_target=build_target,
+                examples=examples,
             )
         )
         req["case"] = case
@@ -266,6 +271,7 @@ async def dsh_swarm(
     share_project: bool = False,
     build_target: str = "",
     review_model: Model | None = None,
+    examples: list[list] | None = None,
 ) -> str:
     """One goal, 2–4 {task,files?,create?,name?,after?,model?} members. Disjoint writes. Optional review and team. Waits by default."""
     if not isinstance(team, str) or not isinstance(reset_team, bool):
@@ -295,7 +301,9 @@ async def dsh_swarm(
     ):
         raise ValueError("Review expects 1-3 parallel writers")
     writes = bool(files or create)
-    if not writes and (test or support or select or build_target):
+    if not writes and (
+        test or support or select or build_target or examples is not None
+    ):
         raise ValueError("Verification requires editable files")
     req, contents = prepare_request(
         task,
@@ -312,6 +320,7 @@ async def dsh_swarm(
         isolation,
         share_project,
         build_target,
+        examples,
     )
     if writes:
         req["case"].update(members=members, blind_review=bool(review))

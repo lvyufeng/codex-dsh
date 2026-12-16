@@ -220,3 +220,45 @@ def test_yield_and_wait_keep_original_dispatch():
         and r["waits"] == 2
     )
     assert r["after_tokens"] == 17 and r["returned_turns"] == 1
+
+
+def test_cold_resume_and_long_request_counters():
+    def event(n, kind, **data):
+        return json.dumps(
+            dict(
+                timestamp=f"1970-01-01T00:00:{n:02d}Z", payload=dict(type=kind, **data)
+            )
+        ).encode()
+
+    def usage(n, total, inp, cached, out):
+        return event(
+            n,
+            "token_count",
+            info=dict(
+                total_token_usage=dict(total_tokens=total),
+                last_token_usage=dict(
+                    input_tokens=inp, cached_input_tokens=cached, output_tokens=out
+                ),
+            ),
+        )
+
+    in_turn_cold = usage(14, 3, 180000, 0, 10)
+    lines = [
+        event(5, "task_complete"),  # before since, still arms a resume
+        event(11, "task_started"),
+        usage(12, 1, 200000, 1000, 50),  # large cold first request: a resume
+        usage(13, 2, 150000, 140000, 20),  # second large event, warm
+        in_turn_cold,  # large cold, but not the first request of the turn
+        in_turn_cold,  # duplicate report
+        usage(16, 4, 2000, 0, 5),  # small cold
+    ]
+    r = astra_usage.measure(lines, 10, 20)
+    assert r["requests"] == 4 and r["uncached"] == 391000
+    assert r["cached"] == 141000 and r["output"] == 85
+    assert r["long_requests"] == 3
+    assert r["cold_requests"] == 2 and r["cold_uncached"] == 379000
+    assert r["cold_resumes"] == 1
+    s = astra_usage.summary([r])
+    assert s["requests"] == 4 and s["uncached"] == 391000 and s["output"] == 85
+    assert s["long_requests"] == 3 and s["cold_requests"] == 2
+    assert s["cold_uncached"] == 379000 and s["cold_resumes"] == 1
