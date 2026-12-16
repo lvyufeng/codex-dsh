@@ -8,6 +8,8 @@ Delegate coding tasks from **Codex** to **DeepSeek Harness (DSH)**. Codex sets t
 
 The plugin returns a compact summary, check counts and a small patch inline. The main conversation can request more evidence without loading every worker transcript.
 
+The user policy delegates eligible work before broad investigation or editing. Two optional [local hooks](docs/installation.md#delegation-hooks) remind Codex at task start and intercept the first direct edit once if it skipped delegation. They never send code to a model.
+
 ## How it works
 
 ```mermaid

@@ -38,6 +38,17 @@ The installer accepts distinct Python paths for the MCP host and worker. Using o
 - On a running compatible Desktop daemon, the installer uses the local control socket to reload MCP settings. Other hosts load the configuration at startup.
 - Jobs, source snapshots, reports and session references live under `~/.local/state/codex-dsh/`. DSH maintains its own history. Project-mode worktrees under `~/.codex/worktrees/` remain available after the job.
 
+## Delegation hooks
+
+The policy asks Codex to set acceptance criteria and delegate eligible work before broad reads or direct edits. Keep reasoning, sensitive work, independent checks and integration in the main conversation. Explicit user instructions take precedence.
+
+Codex requires separate trust for the two bundled [hook definitions](../plugins/dsh/hooks/hooks.json). Review [the handler](../plugins/dsh/hooks/route.py) and use `/hooks` in Codex to inspect, trust or disable them. See the [Codex hook reference](https://developers.openai.com/codex/hooks/). The installer never grants trust. Review changes again when requested.
+
+- `UserPromptSubmit` recognizes common English and Chinese work requests and adds a short reminder. It recognizes common opt-outs.
+- `PreToolUse` records native submissions, follow-ups and result collection attempts. If none was observed in the turn, it denies the first direct patch or recognized Bash source edit once. This leaves a local recovery path for unavailable tools, sensitive work and essential intervention. An attempt before hook activation may be missed.
+
+The handler reads the hook event locally. It starts no worker, makes no network calls and stores only empty per-turn markers named by a hash under `PLUGIN_DATA/routing`. Prompt events remove markers older than a day. With missing identifiers or plugin data it passes through. Shell detection is heuristic. The policy applies even when a client lacks hook support. No hook guarantees successful delegation.
+
 ## Verify
 
 ```sh

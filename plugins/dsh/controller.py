@@ -426,11 +426,11 @@ def query(*args):
 
 def dsh_evidence(
     job: str,
-    source: Literal["patch", "test", "failure"],
+    source: Literal["patch", "test", "failure", "review"],
     match: str = "",
     offset: int = 0,
 ) -> str:
-    """Read a bounded test, patch or failure excerpt."""
+    """Review a lossless candidate page or filter patch, test or failure lines."""
     root = resolve(job)
     if not (root / "summary.json").exists() or (root / "pending").exists():
         raise ValueError("No completed repair")

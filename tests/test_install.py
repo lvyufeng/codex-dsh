@@ -90,3 +90,25 @@ def test_tool_policy_upgrade_preserves_user_guidance(tmp_path):
     updated = path.read_text()
     assert updated.count("structuredContent.result") == 1
     assert "仅用原生 MCP" in updated and updated.endswith("# Custom\nKeep\n")
+
+
+def test_delegate_before_editing_upgrade(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(
+        "before\n"
+        + setup_policy.HEADING
+        + "\n\n"
+        + setup_policy.VERSION_082
+        + "\n\ncustom\n"
+    )
+    setup_policy.install(tmp_path)
+    setup_policy.install(tmp_path)
+    assert (
+        path.read_text()
+        == "before\n"
+        + setup_policy.HEADING
+        + "\n\n"
+        + setup_policy.POLICY
+        + "\n\ncustom\n"
+    )
+    assert "首次直接编辑" in setup_policy.POLICY

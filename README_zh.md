@@ -6,6 +6,8 @@
 
 主会话默认只接收摘要、检查结果和小补丁。需要复核细节时，可以按任务 ID 调取指定证据。
 
+默认先把可委派的工作交给 DSH，再开展大范围调查或直接编辑。启用[本地钩子](docs/installation.md#delegation-hooks)后，开发任务开始时会提示派发，跳过委派时首次直接编辑会被拦一次。钩子本身不会向模型发送代码。
+
 ## 快速安装
 
 已验证的环境为 Linux、Git、Python 3.12、支持插件的 Codex CLI 和已配置的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。**目前要求 DSH Web 配置中有 Octopus 提供商和支持 Max 的模型路由。** 安装前请查看[环境要求](docs/installation.md#prerequisites)。

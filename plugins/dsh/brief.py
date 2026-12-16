@@ -116,6 +116,19 @@ def brief(root):
 
 def excerpt(root, kind, match, offset):
     packet = brief(root)
+    if kind == "review":
+        if packet["status"] not in {"review", "unverified"} or match or offset < 0:
+            return {"error": "Review requires a candidate and an unfiltered offset"}
+        body = (root / "candidate.patch").read_bytes().decode("utf-8")
+        if offset >= len(body):
+            return {"error": "Invalid review offset"}
+        end = offset + 12000
+        return dict(
+            id=root.name,
+            source=kind,
+            text=body[offset:end],
+            next=end if end < len(body) else None,
+        )
     if kind == "test":
         task = read(root / "task.json")
         if not task["test"]:
@@ -161,7 +174,7 @@ def excerpt(root, kind, match, offset):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ids", nargs="+")
-    parser.add_argument("--show", choices=["test", "patch", "failure"])
+    parser.add_argument("--show", choices=["test", "patch", "failure", "review"])
     parser.add_argument("--match", default="")
     parser.add_argument("--offset", type=int, default=0)
     args = parser.parse_args()

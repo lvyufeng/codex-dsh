@@ -79,3 +79,9 @@ The sum of the eight MCP tools' input and output JSON schemas decreased from 5,5
 A live create-only request for a new Python module discovered a preexisting test module. The baseline could not import the missing module. All three tests passed after the candidate was generated and the result recorded an unknown baseline. A separate development swarm encountered an ACP prompt error and was taken over by the main session. Its cause was unavailable in the old error format. The new adapter reports bounded error categories without echoing provider responses.
 
 The dashboard was checked in a browser with separate all-session and other-session views. Synthetic rollouts cover delayed tool results, helper dispatch, duplicate usage events, illustrative source snippets, and partial task windows. The monitoring thread is excluded only from the other-session view. No end-to-end savings rate has been established.
+
+## Delegation and review in 0.9.0
+
+A live Codex client listed both plugin hooks as trusted after explicit owner approval. The first recognized direct write in a turn already in progress was denied once. Its earlier delegation predated activation. Packaged command tests exercise opt-out, turn isolation, one-shot denial and successful pass-through after native dispatch attempts. This checks routing behavior, not long-term adoption.
+
+On a generated 64-line test file, the older patch excerpt required three native MCP reads totaling 3,464 serialized characters. The review source returned the complete diff in one read of 3,082 characters. The main session independently ran the tests. A separate Swarm development job encountered a prompt failure and required takeover. Neither the read count nor the response length estimates end-to-end Astra tokens.
