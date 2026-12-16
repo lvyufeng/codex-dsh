@@ -35,6 +35,20 @@ jobs:
           # The isolated verifier mounts only /usr and calls the system Python.
           sudo install -m 755 "$(command -v node)" /usr/local/bin/node
 
+      - name: Check Bubblewrap isolation
+        run: |
+          # Grant user namespace creation only to Ubuntu's Bubblewrap binary.
+          # Keep the runner-wide AppArmor settings and the verifier's network isolation.
+          if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true 2>/dev/null; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile codex-dsh-bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          bwrap --unshare-all --ro-bind / / -- /usr/bin/true
       - name: Check source and manifests
         run: |
           ruff check .
