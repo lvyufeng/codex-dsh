@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Linux offline checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap make python3-pytest
+          python -m pip install -r requirements-dev.txt
+          # The isolated verifier mounts only /usr and calls the system Python.
+          sudo install -m 755 "$(command -v node)" /usr/local/bin/node
+
+      - name: Check source and manifests
+        run: |
+          ruff check .
+          ruff format --check .
+          sh -n install.sh
+          sh -n plugins/dsh/launcher.sh
+          node --check plugins/dsh/backend.mjs
+      - name: Test with fake workers
+        run: PATH="/usr/local/bin:$PATH" "$pythonLocation/bin/python" -B -m pytest -q -p no:cacheprovider

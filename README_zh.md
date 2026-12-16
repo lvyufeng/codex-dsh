@@ -1,0 +1,52 @@
+# codex-dsh
+
+[English](README.md) · [安装配置](docs/installation.md) · [工具用法](docs/usage.md) · [贡献指南](CONTRIBUTING.md)
+
+让 Codex 保留推理、设计、分工与最终验收，把查阅文件、修改代码和按测试结果返工交给 DeepSeek Harness（DSH）。Codex 通过原生 MCP 工具派发任务，插件通过 ACP 管理独立的工作会话。
+
+主会话默认只接收摘要、检查结果和小补丁。需要复核细节时，可以按任务 ID 调取指定证据。
+
+## 快速安装
+
+已验证的环境为 Linux、Git、Python 3.12、支持插件的 Codex CLI 和已配置的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。**目前要求 DSH Web 配置中有 Octopus 提供商和支持 Max 的模型路由。** 安装前请查看[环境要求](docs/installation.md#prerequisites)。
+
+```sh
+git clone https://github.com/lvyufeng/codex-dsh.git
+cd codex-dsh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+CODEX_DSH_MCP_PYTHON="$PWD/.venv/bin/python" \
+CODEX_DSH_WORKER_PYTHON="$PWD/.venv/bin/python" ./install.sh
+```
+
+安装器会注册用户级 MCP 服务、安装本地插件，并更新 Codex 用户目录的分工规则。安装后请保留仓库目录。详见[配置改动与卸载](docs/installation.md#what-changes)。
+
+在 Codex 中打开仓库，先尝试一个只读任务。
+
+> 用 dsh_submit 的 inspect 模式读取当前工作区的 README.md，用三点总结安装要求，不要修改文件。
+
+只发送获准交给模型提供商的文件和诊断信息。模型调用可能产生费用。
+
+## 使用方式
+
+| 目标 | 工具 |
+| --- | --- |
+| 只读分析、编辑、修复 | `dsh_submit` |
+| 批量执行互不依赖的任务 | `dsh_batch` |
+| 围绕同一目标并行执行、协商和独立审查 | `dsh_swarm` |
+| 收取结果、查看证据、续接或取消任务 | `dsh_result`、`dsh_evidence`、`dsh_followup`、`dsh_cancel` |
+| 刷新本地协作看板 | `dsh_dashboard` |
+
+常规任务默认使用选定文件的隔离快照。跨模块任务可以选择项目模式，在独立 Git 工作树检查结果。持续任务可以通过命名团队复用 ACP 会话。同一个团队最多四名成员，包含可选的独立审查员。
+
+## 看板
+
+让 Codex 调用 `dsh_dashboard` 并打开返回的 HTML 文件。以下预览使用合成数据。
+
+![任务记录、成员依赖与验证结果](assets/dashboard.png)
+
+[验证记录](docs/verification.md)列出了各次实验的统计范围。派发与收取结果时节省的 token 比例不能直接代表完整任务的节省比例。
+
+## 许可
+
+自有代码采用 [MIT 许可证](LICENSE)。内置的第三方组件保留[原始许可证](plugins/dsh/vendor/LICENSE)和[来源说明](plugins/dsh/vendor/NOTICE.md)。

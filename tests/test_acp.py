@@ -213,7 +213,7 @@ print(json.dumps(dispatch_acp(Path(sys.argv[1]),json.loads(sys.argv[2]))))"""
                 script,
                 str(tmp_path),
                 json.dumps(request),
-                cwd=Path(__file__).parent,
+                cwd=Path(__file__).resolve().parents[1] / "plugins/dsh",
                 stdout=asyncio.subprocess.PIPE,
                 **options,
             )

@@ -11,7 +11,7 @@ import tomllib
 
 VERSION = json.loads(
     (
-        Path(__file__).resolve().parent / "plugins/dsh/.codex-plugin/plugin.json"
+        Path(__file__).resolve().parents[1] / "plugins/dsh/.codex-plugin/plugin.json"
     ).read_text()
 )["version"]
 

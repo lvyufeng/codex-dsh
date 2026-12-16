@@ -1,0 +1,10 @@
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+pythonpath = ["plugins/dsh", "scripts"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+extend-exclude = ["plugins/dsh/vendor", ".vendor"]

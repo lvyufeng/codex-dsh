@@ -1,4 +1,8 @@
-# Verification for 0.3.0
+# Verification and measurements
+
+These are version-specific trials on a development host. The dispatch measurements omit planning and final integration. No end-to-end savings target is claimed.
+
+## Verification for 0.3.0
 
 The user-level installation is shared by local sessions. The plugin source, manifest, tests and state directory have no project-specific dependency.
 
@@ -6,7 +10,7 @@ Offline coverage includes current files and Git revisions, isolated snapshots ac
 
 On 2026-12-16 a live Flash run in a non-Git JavaScript directory reproduced two failures among three tests, fixed the minute padding in one turn and passed all three. The patch passed git apply --check and the original file was unchanged. The reported DSH count was 8,452 tokens. An independent read-only inspection of the delegation skill returned the requested setting and file location in one call with 4,643 reported DSH tokens. No extra Codex session was started. Neither result measures the percentage of primary-model tokens saved.
 
-# Astra call reduction in 0.4.0
+## Astra call reduction in 0.4.0
 
 The 2026-12-16 devbox experiment used the existing Astra conversation and CLI fallback. Both example inputs were fixed, one Python minute-padding change and one Node bounds check. The comparison ends when the main session has the complete patch and the independent test result. The same seven tests passed in all three variants. All six candidate patches passed git apply --check.
 
@@ -20,7 +24,7 @@ The batch reduced requests by 75%, uncached input plus output by 68.48%, and agg
 
 Each tool interaction is attributed the output of the call-generating response and the input of the first response that consumed its return. Uncached input subtracts cached_input_tokens. Reasoning is already included in output. Attribution includes tool framing and some conversation overhead. It excludes creating the shared task definitions, implementation, planning, report writing, final integration and DSH usage. The commands were preconfigured for all variants and the original version used separate calls. Two small jobs with one run per path do not demonstrate a persistent 70% reduction on production workloads. No background notification or fresh Codex session was used.
 
-# Codex-directed ACP swarm in 0.5.0
+## Codex-directed ACP swarm in 0.5.0
 
 On 2026-12-16 the devbox test used the same Astra session and the local CLI with preconfigured inputs. Two DSH Flash workers fixed integer multiplication in separate Python files. A third checked the results for negative and zero inputs. A shared pytest fixture went from zero to two passing tests in each variant. The separate path combined the patches locally before verification and inspection. Both swarm patches were byte-identical and passed git apply --check. A follow-up to a separate three-member job reused all three ACP session IDs.
 
@@ -38,7 +42,7 @@ The offline suite covers ACP route checks, resume, permission refusal, notificat
 
 A separate live call through the installed MCP server created three distinct ACP sessions, returned the full small diff with a PASS verdict and two passing tests, and passed git apply --check.
 
-# Native tool availability in 0.5.1
+## Native tool availability in 0.5.1
 
 On devbox with Codex 0.177.3 the plugin catalog listed seven DSH tools. Nine of ten loaded threads lacked the server and one retained six tools. A plain MCP reload refreshed only the thread that already knew the plugin. A tool call in the current thread initially returned an unknown server error.
 
@@ -46,7 +50,7 @@ Registering the user-level server through config/batchWrite with reloadUserConfi
 
 The 80 offline tests include idempotent registration, preserving unrelated settings, rejecting conflicting registrations, migrating the old CLI fallback instruction and rejecting shell jobs in a Codex thread.
 
-# Named ACP teams and scheduling in 0.6.1
+## Named ACP teams and scheduling in 0.6.1
 
 The devbox trial on 2026-12-16 used native MCP calls. The first three-member job supplied a distinct color to each member. The next job provided no colors. All three resumed and one obtained another member's color through a peer question. The result reported three resumed sessions, one exchange and five pool hits. A later job following the MCP host upgrade recovered all three original colors, demonstrating that session history can outlive a connection.
 
@@ -54,7 +58,7 @@ Two file jobs used the same named writers and an independent reviewer. The secon
 
 The offline suite includes a dependency branch that runs before an unrelated blocked member finishes, cycle rejection, peer write rejection, owner and dependent retry, workspace and scope separation, busy team rejection, stale job detection, reset, different worker processes sharing a connection, cancellation while queued and idle retirement. These checks establish behavior. They do not measure a new percentage of Astra savings.
 
-# Project isolation, dashboard and Max in 0.7.1
+## Project isolation, dashboard and Max in 0.7.1
 
 The 2026-12-16 devbox trial used a synthetic Git project. Only two selected pricing modules were visible to the writers. The frozen project included the importing receipt module, local Makefile and separate regression suite. One network-isolated Make target and three tests improved from 1/4 to 4/4. A follow-up refreshed the same detached checkout and retained the four passing checks. A separate pytest invocation in that worktree passed all three cases. The original repository stayed clean and the build marker stayed out of both checkouts.
 

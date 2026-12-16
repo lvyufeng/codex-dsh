@@ -1,0 +1,4 @@
+# Runtime dependencies for a single Python 3.12 environment.
+mcp>=2.3,<3
+PyYAML>=6,<7
+websocket-client>=1.9,<2

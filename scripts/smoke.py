@@ -161,7 +161,7 @@ async def exercise(env, live):
 
 def sandbox(home):
     (home / ".local/bin").mkdir(parents=True)
-    app = Path(__file__).resolve().parent / "plugins/dsh"
+    app = Path(__file__).resolve().parents[1] / "plugins/dsh"
     (home / ".local/bin/codex-dsh").symlink_to(app / "launcher.sh")
     (home / ".config/codex-dsh").mkdir(parents=True)
     import sys

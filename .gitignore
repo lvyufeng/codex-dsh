@@ -1,3 +1,20 @@
-*.log
+# Python environments and local checks
+.venv/
+venv/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local dependencies and settings
 .vendor/
+node_modules/
+.env
+.env.*
+*.log
+.DS_Store

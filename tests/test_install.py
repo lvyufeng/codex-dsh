@@ -49,7 +49,9 @@ def test_remove_old_fallback_preserve_surrounding_text(tmp_path):
 def test_block_cli_before_dispatch(monkeypatch):
     from pathlib import Path
 
-    monkeypatch.syspath_prepend(str(Path(__file__).parent / "plugins/dsh"))
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "plugins/dsh")
+    )
     import cli
 
     monkeypatch.setenv("CODEX_THREAD_ID", "example")

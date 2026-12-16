@@ -1,0 +1,4 @@
+# The offline suite does not require an MCP host or a DSH installation.
+PyYAML>=6,<7
+pytest>=8,<10
+ruff==0.15.12

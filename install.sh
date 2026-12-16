@@ -15,7 +15,7 @@ worker=${CODEX_DSH_WORKER_PYTHON:-$(command -v python3)}
 "$worker" -B -c 'import sys, yaml; assert sys.version_info >= (3, 10)'
 command -v codex >/dev/null
 command -v dsh >/dev/null
-"$python" -B setup_mcp.py --check
+"$python" -B scripts/setup_mcp.py --check
 mkdir -p "$cfg" "$HOME/.local/bin"
 cli="$HOME/.local/bin/codex-dsh"
 if [ -e "$cli" ] || [ -L "$cli" ]; then
@@ -39,6 +39,6 @@ printf '%s\n' "$root/plugins/dsh" > "$cfg/plugin-root"
 ln -sfn "$root/plugins/dsh/launcher.sh" "$cli"
 codex plugin marketplace add "$root" --json
 codex plugin add dsh@devbox-local --json
-"$python" -B setup_mcp.py
+"$python" -B scripts/setup_mcp.py
 codex mcp get dsh --json
-"$worker" -B setup_policy.py
+"$worker" -B scripts/setup_policy.py

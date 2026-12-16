@@ -1,1 +1,20 @@
-{"name":"devbox-local","interface":{"displayName":"Devbox Local"},"plugins":[{"name":"dsh","source":{"source":"local","path":"./plugins/dsh"},"policy":{"installation":"AVAILABLE","authentication":"ON_INSTALL"},"category":"Developer Tools"}]}
+{
+  "name": "devbox-local",
+  "interface": {
+    "displayName": "Devbox Local"
+  },
+  "plugins": [
+    {
+      "name": "dsh",
+      "source": {
+        "source": "local",
+        "path": "./plugins/dsh"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
