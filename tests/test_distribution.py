@@ -48,3 +48,29 @@ def test_install_paths():
         assert (ROOT / "scripts" / script).is_file()
     for name in ("install.sh", "plugins/dsh/launcher.sh"):
         subprocess.run(["sh", "-n", ROOT / name], check=True)
+
+
+def test_compact_schema_preserves_validation():
+    from tool_schema import compact
+
+    schema = dict(
+        type="object",
+        title="Request",
+        required=["name"],
+        properties=dict(
+            name=dict(title="Name", type="string"),
+            mode=dict(type="string", enum=["a", "b"], default="a"),
+            nullable=dict(anyOf=[{"type": "string"}, {"type": "null"}], default=None),
+        ),
+        additionalProperties=False,
+    )
+    slim = compact(schema)
+    assert (
+        slim["required"] == schema["required"] and slim["additionalProperties"] is False
+    )
+    assert slim["properties"]["mode"] == schema["properties"]["mode"]
+    assert (
+        slim["properties"]["nullable"]["anyOf"]
+        == schema["properties"]["nullable"]["anyOf"]
+    )
+    assert slim["properties"]["name"] == {"type": "string"} and "title" in schema

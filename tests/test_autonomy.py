@@ -143,3 +143,38 @@ def test_companion_ambiguity_and_symlinks(tmp_path, other):
         (tmp_path / name).unlink()
     (tmp_path / other).symlink_to(tmp_path / "money.py")
     assert not run.prepare(case)[0]["test"]
+
+
+@pytest.mark.parametrize("test", ["", "test_money.py"])
+def test_create_retries_previously_uncollectable_tests(tmp_path, monkeypatch, test):
+    monkeypatch.setattr(run, "LAB", tmp_path)
+    (tmp_path / "test_money.py").write_text(
+        "from money import x\ndef test_exact(): assert x==2\n"
+    )
+
+    def worker(root, model, prompt, session):
+        assert "test_exact" not in prompt
+        (root / "work/money.py").write_text("x=2\n")
+        return dict(
+            code=0,
+            model=model,
+            session="ok",
+            steps=1,
+            missing=0,
+            reason="completed",
+            usage={},
+        )
+
+    monkeypatch.setattr(run, "worker", worker)
+    run.run(
+        dict(
+            workspace=str(tmp_path), create=["money.py"], issue="implement", test=test
+        ),
+        run.MODELS[0],
+    )
+    result = brief.brief(next(tmp_path.glob("run-*")))
+    assert result["status"] == "review" and result["tests"] == "?->1/1"
+    assert not (tmp_path / "money.py").exists()
+    assert not run.prepare(
+        dict(workspace=str(tmp_path), create=["money.py"], mode="edit")
+    )[0]["test"]

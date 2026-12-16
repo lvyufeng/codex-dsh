@@ -11,6 +11,8 @@
 @media(max-width:620px){.stats{grid-template-columns:repeat(3,1fr)}.stats>div{padding:10px}.stats>div:first-child{grid-column:span 2}.brand b,.sync span,.intro small{display:none}.filters{padding-inline:12px}.filters select{max-width:112px}.columns,.job{padding-inline:12px;grid-template-columns:1.5fr .85fr .85fr;gap:6px}.columns>:last-child,.job>:last-child{display:none}.job .mono{font-size:12px}.pill{font-size:11px}main{padding-top:16px}h1{font-size:21px}.flow svg{min-width:300px}}
 #meter{padding:14px 18px;margin:15px 0;background:#172339;color:white;border-radius:12px}#meter small{color:#c0cfe8}#meter .pair{grid-template-columns:repeat(5,1fr);margin:6px 0 3px}#meter b{font-size:18px}#meter p{font-size:12px;color:#bac8e2;margin-top:7px}
 @media(max-width:760px){#meter .pair{grid-template-columns:repeat(2,1fr)}}
+#meter .scopes{display:flex;gap:4px}#meter button{padding:5px 10px;background:#273855;color:#e4edff;border-radius:6px;font-size:12px}#meter button[aria-pressed=true]{background:#e5ecff;color:#17305a}#meter details{margin:8px 0}#meter summary{cursor:pointer;color:#a7f2dd;font-size:12px}#meter table{width:100%;white-space:nowrap;text-align:right;border-collapse:collapse;font-size:12px}#meter th,#meter td{padding:7px 10px;border-bottom:1px solid #384761}#meter th{color:#bfcde4}.scroll{overflow:auto;margin:8px 0}.health{color:#50637c;font-size:13px}#meter h2{font-size:16px}
+@media(max-width:540px){#meter>.row{flex-wrap:wrap}.health{line-height:2}}
 </style>
 <header><div><div class="brand"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M8 18 26 7v22L8 18Z" stroke="#b8c8ff" stroke-width="2.2"/><circle cx="8" cy="18" r="5" fill="#71e3bd"/><circle cx="26" cy="7" r="5" fill="#fff"/><circle cx="26" cy="29" r="5" fill="#9dafff"/></svg>DSH <b>CODEX / LOCAL</b></div><div class="sync"><span id="time"></span><button id="refresh">刷新</button></div></div></header>
 <main>
@@ -35,11 +37,42 @@ const time=t=>new Date(t*1000).toTimeString().slice(0,8), day=t=>new Date(t*1000
 const pill=r=>'<span class="pill '+safe(r.status)+'">'+safe(labels[r.status])+'</span>';
 const pairs=values=>'<div class="pair">'+values.map(([k,v])=>'<div><small>'+k+'</small><b>'+safe(v)+'</b></div>').join("")+'</div>';
 if(usage){
- const u=usage, fmt=n=>n.toLocaleString("zh-CN"), share=u.tool_calls?(100*u.dispatches/u.tool_calls).toFixed(1)+"%":"—";
- $("meter").hidden=false;
- $("meter").innerHTML='<div class="row"><h2>Astra · 最近 60 分钟</h2><small>'+time(u.at)+' 更新'+(u.partial?' · 部分记录':'')+'</small></div>'+pairs([
- ["非缓存输入 + 输出",fmt(u.uncached+u.output)],["Astra 请求",fmt(u.requests)],["派发会话 / 活跃会话",u.delegating+" / "+u.sessions],["派发 / 工具调用记录",u.dispatches+" / "+u.tool_calls],["派发占比",share]
- ])+'<p>非缓存输入 '+fmt(u.uncached)+' · 输出 '+fmt(u.output)+' · 缓存输入 '+fmt(u.cached)+' · 工具查找 '+u.lookups+' · 其他 DSH 调用记录 '+u.support+'</p><small>仅统计本机 Astra 主会话。按直接调用代码识别，封装调用可能漏计。派发占比不代表 token 节省率。</small>';
+  const meter=$("meter"), fmt=n=>(n??0).toLocaleString("zh-CN");
+  meter.hidden=false;
+  meter.innerHTML='<div class="row"><h2>Astra · 最近 60 分钟</h2><div class="scopes"></div></div><div id="figures"></div><small>'+time(usage.at)+' 更新'+(usage.partial?' · 部分记录':'')+' · 派发占比不代表 token 节省率</small>';
+  let active=usage.others?"others":"all";
+  try{if(sessionStorage.getItem("meterScope")==="all")active="all"}catch{}
+  if(usage.others){
+    meter.querySelector(".scopes").innerHTML='<button data-scope="others">其他会话</button><button data-scope="all">全部会话</button>';
+    meter.querySelector(".scopes").onclick=e=>{
+      if(!e.target.dataset.scope)return;
+      active=e.target.dataset.scope;
+      try{sessionStorage.setItem("meterScope",active)}catch{}
+      drawMeter();
+    };
+  }
+  function drawMeter(){
+    const u=active==="others"?usage.others:usage;
+    meter.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===active)));
+    const share=u.tool_calls?(100*u.dispatches/u.tool_calls).toFixed(1)+"%":"—";
+    const overview=pairs([
+      ["非缓存输入 + 输出",fmt(u.uncached+u.output)],["Astra 请求",fmt(u.requests)],["派发会话 / 活跃会话",u.delegating+" / "+u.sessions],["派发 / 工具调用记录",u.dispatches+" / "+u.tool_calls],["派发占比",share]
+    ]);
+    const details=(u.breakdown||[]).map((r,i)=>'<tr><td>#'+(i+1)+'</td>'+[r.uncached+r.output,r.requests,r.dispatches,r.matched_jobs,r.lookups,r.complete,r.returned_turns?r.after_tokens:null].map(n=>'<td>'+(n==null?'—':fmt(n))+'</td>').join('')+'</tr>').join('');
+    $("figures").innerHTML=overview+
+      '<p>非缓存输入 '+fmt(u.uncached)+' · 输出 '+fmt(u.output)+' · 缓存输入 '+fmt(u.cached)+' · 工具查找 '+fmt(u.lookups)+' 次（返回约 '+fmt(u.lookup_chars)+' 字符） · 关联任务 '+fmt(u.matched_jobs)+' 个 · 等待 '+fmt(u.waits)+' 次（短等待 '+fmt(u.short_waits)+'）</p>'+
+      '<p>完整轮次 '+fmt(u.complete)+' · 有派发 '+fmt(u.delegated_turns)+' · 有可关联结果 '+fmt(u.returned_turns)+' · 最后一次结果返回后 '+(u.returned_turns?fmt(u.after_tokens)+' token / '+fmt(u.after_requests)+' 次请求':'—')+'</p>'+
+      '<details id="breakdown"><summary>分会话明细与统计口径</summary><div class="scroll"><table><thead><tr><th>排名</th><th>非缓存 + 输出</th><th>请求</th><th>派发</th><th>关联任务</th><th>查找</th><th>完整轮次</th><th>返回后 token</th></tr></thead><tbody>'+details+'</tbody></table></div>'+
+      '<small>按用量排序，编号仅在当前快照内有效。其他会话排除已设定的观察会话。完整轮次要求开始和结束都在窗口内。返回后统计包含验收及后续工作，不等于浪费。直接派发按工具调用记录计，封装调用用本机任务 ID 和时间辅助匹配，可能漏计。</small></details>';
+    const box=$("breakdown");
+    try{box.open=sessionStorage.getItem("details")==="open"}catch{}
+    box.ontoggle=()=>{try{sessionStorage.setItem("details",box.open?"open":"closed")}catch{}};
+  }
+  drawMeter();
+  if(usage.outcomes){
+    const o=usage.outcomes;
+    $("stats").insertAdjacentHTML("beforebegin",'<div class="health"><b>全机近一小时 · DSH</b>　已通过检查 '+o.review+'　未验证 '+o.unverified+'　请求接管 '+o.escalate+'　截断续接 '+o.continued+'　仍然截断 '+o.truncated+'</div>');
+  }
 }
 const total=rows.length;
 $("time").textContent=day(at)+"  "+time(at)+" 更新";

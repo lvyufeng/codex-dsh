@@ -78,3 +78,15 @@ def test_named_teams_migration(tmp_path):
     setup_policy.install(tmp_path)
     assert target.read_text().count(setup_policy.TEAM_GUIDANCE) == 1
     assert "仅用原生 MCP" in target.read_text()
+
+
+def test_tool_policy_upgrade_preserves_user_guidance(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(
+        setup_policy.HEADING + "\n" + setup_policy.VERSION_080 + "\n# Custom\nKeep\n"
+    )
+    setup_policy.install(tmp_path)
+    setup_policy.install(tmp_path)
+    updated = path.read_text()
+    assert updated.count("structuredContent.result") == 1
+    assert "仅用原生 MCP" in updated and updated.endswith("# Custom\nKeep\n")

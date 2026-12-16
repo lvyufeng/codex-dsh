@@ -24,7 +24,7 @@ flowchart LR
 - **One task or a team.** Assign separate files to up to four members, including an optional independent reviewer. Express dependencies and reuse named sessions across related jobs.
 - **Isolated changes.** Start with selected files. For cross-module fixes, verify against a frozen project tree and inspect the result in a detached Git worktree.
 - **Bounded retries.** Match local companion tests, resume truncated work and send defects back to their owners. Codex handles conflicts, unclear requirements and final acceptance.
-- **Local visibility.** Inspect progress and review outcomes in an offline dashboard. [Optional local accounting](docs/usage.md#optional-astra-accounting) shows Astra usage and delegation frequency.
+- **Local visibility.** Inspect progress and review outcomes in an offline dashboard. [Optional local accounting](docs/usage.md#optional-astra-accounting) shows per-session Astra usage, dispatch frequency, tool lookups and post-result work.
 
 ## Quick start
 

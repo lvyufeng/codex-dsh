@@ -1,7 +1,8 @@
-"""Opt-in local Astra accounting. Never persist conversation text or thread IDs."""
+"""Opt-in local Astra accounting. Persist only bounded, anonymous aggregates."""
 
 from collections import Counter
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -11,23 +12,79 @@ import time
 WINDOW = 3600
 PER_THREAD = 32 * 1024 * 1024
 MAX_BYTES = 128 * 1024 * 1024
-CALL = re.compile(
-    r"""\btools(?:\.|\[['"])mcp__dsh__dsh_(submit|swarm|batch|followup|evidence|result|cancel|dashboard)(?:['"]\])?\s*\("""
-)
-NATIVE = re.compile(
-    r"mcp__dsh__dsh_(submit|swarm|batch|followup|evidence|result|cancel|dashboard)"
+OP = r"(submit|swarm|batch|followup|evidence|result|cancel|dashboard)"
+NATIVE = re.compile("mcp__dsh__dsh_" + OP)
+# Match a call as a unit (including bracket access) before skipping JS literals.
+TOKENS = re.compile(
+    r"""\btools(?:\.|\[['"])mcp__dsh__dsh_""" + OP + r"""(?:['"]\])?\s*\("""
+    r"""|//[^\n]*|/\*[\s\S]*?(?:\*/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"""
+    r"""|\b(ALL_TOOLS)\s*\.\s*(?:filter|find|some|map)\s*\("""
 )
 DISPATCH = {"submit", "swarm", "batch"}
+JOBS = re.compile(r"\brun-[a-z0-9_-]{8}\b")
+FIELDS = (
+    "requests",
+    "uncached",
+    "cached",
+    "output",
+    "tool_calls",
+    "dispatches",
+    "support",
+    "lookups",
+    "sessions",
+    "delegating",
+    "matched_jobs",
+    "indirect",
+    "complete",
+    "delegated_turns",
+    "turn_tokens",
+    "delegated_tokens",
+    "returned_turns",
+    "after_tokens",
+    "after_requests",
+    "lookup_chars",
+    "waits",
+    "short_waits",
+)
 
 
-def measure(lines, since, now):
+def operations(e):
+    direct = NATIVE.fullmatch(e.get("name", ""))
+    if direct:
+        return {direct[1]}, False
+    script = e.get("input") or e.get("arguments") or ""
+    if not isinstance(script, str) or "dsh" not in script.lower():
+        return set(), False
+    calls = set()
+    lookup = False
+    for match in TOKENS.finditer(script):
+        if match[1]:
+            calls.add(match[1])
+        if match[2]:
+            lookup = True
+    return calls, lookup
+
+
+def measure(lines, since, now, submitted=None):
+    """Use completed turns only for attribution. Count every in-window token delta once."""
+    submitted = submitted or {}
     totals = Counter()
     previous = None
+    pending = {}
+    observed = set()
+    yielded = {}
+    turn = None
     for line in lines:
-        if (
-            b"token_count" not in line
-            and b"function_call" not in line
-            and b"custom_tool_call" not in line
+        if not any(
+            k in line
+            for k in (
+                b"token_count",
+                b"function_call",
+                b"custom_tool_call",
+                b"task_started",
+                b"task_complete",
+                b"turn_aborted",
+            )
         ):
             continue
         try:
@@ -56,54 +113,158 @@ def measure(lines, since, now):
                 totals.update(
                     requests=1, uncached=inp - cached, cached=cached, output=out
                 )
-            elif event in ("custom_tool_call", "function_call") and since <= t < now:
+                if turn is not None:
+                    turn.update(tokens=inp - cached + out, requests=1)
+                continue
+            if not since <= t < now:
+                continue
+            if event == "task_started":
+                turn = Counter()
+                pending.clear()
+                yielded.clear()
+            elif event in ("task_complete", "turn_aborted"):
+                if event == "task_complete" and turn and turn["requests"]:
+                    totals.update(complete=1, turn_tokens=turn["tokens"])
+                    if turn["dispatch"]:
+                        totals.update(
+                            delegated_turns=1, delegated_tokens=turn["tokens"]
+                        )
+                        if turn["returned"]:
+                            totals.update(
+                                returned_turns=1,
+                                after_tokens=turn["tokens"] - turn["at_return"],
+                                after_requests=turn["requests"] - turn["at_request"],
+                            )
+                turn = None
+                pending.clear()
+                yielded.clear()
+            elif event in ("custom_tool_call", "function_call"):
                 totals["tool_calls"] += 1
-                script = e.get("input", "") or e.get("arguments", "")
-                direct = NATIVE.fullmatch(e.get("name", ""))
-                calls = [direct[1]] if direct else CALL.findall(script)
-                if any(op in DISPATCH for op in calls):
-                    totals["dispatches"] += 1
-                if any(op not in DISPATCH for op in calls):
-                    totals["support"] += 1
-                if "ALL_TOOLS" in script and "dsh" in script.lower() and not calls:
-                    totals["lookups"] += 1
+                if e.get("name") == "wait" and e.get("call_id"):
+                    args = e.get("arguments") or {}
+                    if isinstance(args, str):
+                        args = json.loads(args)
+                    original = yielded.pop(args.get("cell_id"), None)
+                    if original:
+                        if original[1] or original[2]:
+                            totals["waits"] += 1
+                            if (args.get("yield_time_ms") or 10000) < 10000:
+                                totals["short_waits"] += 1
+                        pending[e["call_id"]] = original
+                        continue
+                calls, lookup = operations(e)
+                dispatch = bool(calls & DISPATCH)
+                support = bool(calls - DISPATCH)
+                totals.update(
+                    dispatches=int(dispatch), support=int(support), lookups=int(lookup)
+                )
+                if dispatch and turn is not None:
+                    turn["dispatch"] = 1
+                    turn["returned"] = 0
+                if e.get("call_id"):
+                    pending[e["call_id"]] = (t, dispatch, support, lookup)
+            elif event in ("custom_tool_call_output", "function_call_output"):
+                entry = pending.pop(e.get("call_id"), None)
+                if entry is None:
+                    continue
+                started, dispatch, support, lookup = entry
+                output = e.get("output", "")
+                if isinstance(output, list):
+                    output = " ".join(
+                        x["text"]
+                        for x in output
+                        if isinstance(x, dict) and isinstance(x.get("text"), str)
+                    )
+                if not isinstance(output, str):
+                    continue
+                cell = re.search(
+                    r"Script running with cell ID ([A-Za-z0-9:_-]+)", output
+                )
+                if cell:
+                    yielded[cell[1]] = entry
+                if lookup:
+                    totals["lookup_chars"] += len(output)
+                if "run-" not in output:
+                    continue
+                hits = {j for j in JOBS.findall(output) if j in submitted}
+                linked = {
+                    j
+                    for j in hits - observed
+                    if started - 1 <= submitted[j] <= t and not (lookup or support)
+                }
+                if linked:
+                    observed.update(linked)
+                    totals["matched_jobs"] += len(linked)
+                    if not dispatch:
+                        totals.update(dispatches=1, indirect=1)
+                        if turn is not None:
+                            turn["returned"] = 0
+                    if turn is not None:
+                        turn["dispatch"] = 1
+                if (
+                    turn is not None
+                    and turn["dispatch"]
+                    and (linked or ((support or dispatch) and hits & observed))
+                    and not re.search(r"\brunning\b|\bstalled\b", output)
+                    and re.search(
+                        r"\b(completed|review|unverified|blocked|cancelled|failed|escalate)\b",
+                        output,
+                    )
+                ):
+                    turn["returned"] = 1
+                    turn["at_return"] = turn["tokens"]
+                    turn["at_request"] = turn["requests"]
         except (ValueError, KeyError, TypeError, OverflowError, AttributeError):
             continue
     if totals["requests"]:
-        totals["sessions"] = 1
-        totals["delegating"] = int(totals["dispatches"] > 0)
+        totals.update(sessions=1, delegating=int(totals["dispatches"] > 0))
     return totals
 
 
-def snapshot(home, now=None):
+def summary(rows):
+    totals = Counter()
+    sessions = []
+    for row in rows:
+        totals.update(row)
+        if row["sessions"]:
+            sessions.append(
+                {k: row[k] for k in FIELDS if k not in ("sessions", "delegating")}
+            )
+    sessions.sort(key=lambda r: r["uncached"] + r["output"], reverse=True)
+    return {**{k: totals[k] for k in FIELDS}, "breakdown": sessions}
+
+
+def snapshot(home, now=None, *, submitted=None, observer=""):
     """Measure the most recent hour of primary Astra rollouts. Bounded reads."""
     home = Path(home).resolve()
     now = int(time.time() if now is None else now)
     dbpath = home / "state_5.sqlite"
     if not dbpath.is_file():
         return None
-    totals = Counter()
+    frames = []
+    others = []
     partial = False
     budget = MAX_BYTES
     db = sqlite3.connect(dbpath.as_uri() + "?mode=ro", uri=True, timeout=1)
     try:
+        has_id = any(row[1] == "id" for row in db.execute("PRAGMA table_info(threads)"))
+        field = "id" if has_id else "NULL"
         rows = db.execute(
-            """SELECT rollout_path FROM threads
+            f"""SELECT rollout_path,{field} FROM threads
            WHERE updated_at>=? AND model LIKE '%astra%' AND agent_role IS NULL
            ORDER BY updated_at DESC LIMIT 65""",
             (now - WINDOW,),
         ).fetchall()
     finally:
         db.close()
-    for (name,) in rows[:64]:
+    for name, ident in rows[:64]:
         if not budget:
             partial = True
             break
         try:
             path = Path(name).resolve()
             if (
-                path.parent == home
-                or not any(
+                not any(
                     path.is_relative_to(home / sub)
                     for sub in ("sessions", "archived_sessions")
                 )
@@ -117,39 +278,27 @@ def snapshot(home, now=None):
                 budget -= take
                 f.seek(size - take)
                 if size > take:
-                    f.readline()
+                    f.readline(take)
                     first = f.tell()
                     try:
                         partial |= (
                             datetime.fromisoformat(
-                                json.loads(f.readline())["timestamp"].replace(
-                                    "Z", "+00:00"
-                                )
+                                json.loads(f.readline(size - first))[
+                                    "timestamp"
+                                ].replace("Z", "+00:00")
                             ).timestamp()
                             > now - WINDOW
                         )
                     except (ValueError, KeyError, TypeError, AttributeError):
                         partial = True
                     f.seek(first)
-                totals.update(measure(f, now - WINDOW, now))
+                totals = measure(f, now - WINDOW, now, submitted)
+            frames.append(totals)
+            if not ident or hashlib.sha256(ident.encode()).hexdigest() != observer:
+                others.append(totals)
         except (OSError, TypeError, RuntimeError):
             partial = True
-    return dict(
-        at=now,
-        partial=partial or len(rows) > 64,
-        **{
-            key: totals[key]
-            for key in (
-                "requests",
-                "uncached",
-                "cached",
-                "output",
-                "tool_calls",
-                "dispatches",
-                "support",
-                "lookups",
-                "sessions",
-                "delegating",
-            )
-        },
-    )
+    result = dict(at=now, partial=partial or len(rows) > 64, **summary(frames))
+    if observer and has_id:
+        result["others"] = summary(others)
+    return result

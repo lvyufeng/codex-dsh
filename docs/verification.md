@@ -71,3 +71,11 @@ The native dashboard tool returned a local HTML path. Chromium verified search, 
 A native batch of three synthetic tasks used the default wait and omitted test paths. Flash edited a Python module. Its automatically matched pytest suite went from one of three passes to three of three. M4 edited a CommonJS module and both discovered Node tests went from failing to passing. A new Markdown file received a blind review and retained unverified status. The local dashboard recorded Max and a configured 96,000-token output limit on both models. This measures configuration and behavior, not the provider's effective hard limit.
 
 Offline coverage includes explicitly truncated responses with partial edits, preserving a completed peer, rejected session changes, no replay on timeout or cancellation, duplicate metering events, ambiguous tests and symlinks. The eight MCP tool descriptions dropped from 1,611 to 510 characters. The change in description length does not measure total model input or establish a savings percentage.
+
+## Compact metadata and session attribution in 0.8.2
+
+The sum of the eight MCP tools' input and output JSON schemas decreased from 5,539 to 3,661 characters using the same serializer. The native server retains type constraints, required fields, enums and the structured result. This is a schema measurement. It does not measure prompt caching or model token savings.
+
+A live create-only request for a new Python module discovered a preexisting test module. The baseline could not import the missing module. All three tests passed after the candidate was generated and the result recorded an unknown baseline. A separate development swarm encountered an ACP prompt error and was taken over by the main session. Its cause was unavailable in the old error format. The new adapter reports bounded error categories without echoing provider responses.
+
+The dashboard was checked in a browser with separate all-session and other-session views. Synthetic rollouts cover delayed tool results, helper dispatch, duplicate usage events, illustrative source snippets, and partial task windows. The monitoring thread is excluded only from the other-session view. No end-to-end savings rate has been established.

@@ -7,9 +7,10 @@ HEADING = "# 所有本机 Codex 会话的 DSH 分工"
 TEAM_GUIDANCE = "用 name 标识协作成员，按需用 after 声明依赖。仅在同一工作区同一目标的连续任务中复用 team 和成员名。"
 OLD_INTRO = "当前 Codex 主会话负责推理、设计、分工、验收和决策，不另开 Codex 复核。简单任务直接完成。能减少上下文的执行工作优先委派本机 DSH（Octopus DeepSeek-V4.1-Flash，备选 MiniMax M4）。"
 PREVIOUS = f"同一复杂目标用 dsh_swarm 一次指定目标、成员职责和互斥写入路径，优先用 review 写独立验收条件和边界用例。{TEAM_GUIDANCE}无关任务用 dsh_batch，单任务用 dsh_submit。指定 workspace 和必要相对路径，遵守项目约定，不传凭据、私有数据或权重。默认等完收短结果，按需取证，不重复取小补丁。返工复用原会话，最多两轮。主会话独立检查补丁、验证结果并接管冲突、超时或重复失败。仅用原生 MCP 工具（mcp__dsh__dsh_*），禁止通过命令行派发、查询、轮询或自行启动服务。工具不可用时由主会话接管，勿重复派发。"
+VERSION_080 = f"同一复杂目标用 dsh_swarm 一次委派调查、修改、测试和返工，指定互斥写入范围和 review 验收条件。{TEAM_GUIDANCE}单任务用 dsh_submit，无关任务用 dsh_batch。传绝对 workspace、必要相对路径和已有回归 test，跨模块按需 isolation=project。仅发送获准内容，不传凭据、私有数据或权重。仅用原生 MCP 工具 tools.mcp__dsh__dsh_submit / dsh_swarm 等，已知签名不重复查 ALL_TOOLS。默认省略 wait_seconds 等完，一次收结果，不重复取补丁。主会话聚焦关键差异并独立验收，具体问题用 dsh_followup 原会话返工，最多两轮。冲突、超时、重复失败或工具不可用时主会话接管。禁止命令行派发、查询、轮询或自行启动服务。"
 POLICY = f"""当前 Codex 主会话负责意图、推理、设计、拆分、关键决策和最终验收，不另开 Codex 复核。目标是保证质量并降低每个成功任务的 Astra token。机械工作优先委派 DSH，文档、重命名和常规单文件用 Flash Max，多文件用 Flash Max Swarm，复杂算法或疑难缺陷用 M4 Max 和 Flash Max 协作。仅当直接完成明显更省 Astra 或需要接管时才直接执行。
 
-同一复杂目标用 dsh_swarm 一次委派调查、修改、测试和返工，指定互斥写入范围和 review 验收条件。{TEAM_GUIDANCE}单任务用 dsh_submit，无关任务用 dsh_batch。传绝对 workspace、必要相对路径和已有回归 test，跨模块按需 isolation=project。仅发送获准内容，不传凭据、私有数据或权重。仅用原生 MCP 工具 tools.mcp__dsh__dsh_submit / dsh_swarm 等，已知签名不重复查 ALL_TOOLS。默认省略 wait_seconds 等完，一次收结果，不重复取补丁。主会话聚焦关键差异并独立验收，具体问题用 dsh_followup 原会话返工，最多两轮。冲突、超时、重复失败或工具不可用时主会话接管。禁止命令行派发、查询、轮询或自行启动服务。"""
+同一目标优先一次委派调查、修改、验证与返工。仅用原生 MCP 工具，直接调用 tools.mcp__dsh__dsh_submit({{task,workspace,files,test}}) 或 tools.mcp__dsh__dsh_swarm({{task,workspace,members,review,test}})，只取 structuredContent.result。无关任务用 dsh_batch。workspace 绝对路径，文件相对路径，写入互斥。优先传已有回归 test，跨模块用 isolation=project。{TEAM_GUIDANCE}仅发送获准内容，禁止凭据、私有数据或权重。已知签名直接调用，缺参数时仅查单项并复用。默认等完，不轮询、不重读小补丁。Code Mode 纯等待用 yield_time_ms=120000，续等沿用同一 cell。主会话独立验收，具体缺陷用 dsh_followup 原会话返工，最多两轮。冲突、超时、重复失败或工具不可用时接管。禁止命令行派发、查询、轮询或自行启动服务。"""
 
 
 def install(home):
@@ -27,6 +28,10 @@ def install(home):
                 lines[i] = updated[0] + "\n"
             elif line.rstrip() in (
                 PREVIOUS,
+                VERSION_080,
+                updated[1].replace(
+                    "Code Mode 纯等待用 yield_time_ms=120000，续等沿用同一 cell。", ""
+                ),
                 PREVIOUS.replace(TEAM_GUIDANCE, ""),
                 updated[1].replace(TEAM_GUIDANCE, ""),
             ):

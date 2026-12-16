@@ -68,3 +68,26 @@ def test_review_fallback(tmp_path, monkeypatch):
     req, _ = controller.prepare_request(**args, mode="edit")
     controller.add_review(req)
     assert "members" not in req["case"]
+
+
+def test_repeated_cutoff_stops_without_partial_result(tmp_path):
+    seen = []
+
+    def worker(*args):
+        seen.append(args[-1])
+        return dict(code=1, session="abc", reason="max-tokens", summary="unfinished")
+
+    result = finish_turn(tmp_path, "test", "issue", None, worker, allow=True)
+    assert result["code"] and not result["summary"] and seen == [None, "abc"]
+
+
+def test_provider_diagnostics_use_only_safe_categories():
+    from acp_worker import rpc_failure
+
+    for text, label in (
+        ("HTTP 429 user info", "rate-limit"),
+        ("unknown input", "failed"),
+        ("unknown max_tokens", "output-limit"),
+    ):
+        result = rpc_failure("session/prompt", dict(message=text))
+        assert text not in result and label in result

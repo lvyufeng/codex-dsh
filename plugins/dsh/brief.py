@@ -66,13 +66,14 @@ def brief(root):
         if last.get("reviews"):
             packet["reports"] = last["reviews"]
     if result and result.get("code") == 0 and status == "review":
-        packet["tests"] = f"{before['passed']}->{result['passed']}/{report['expected']}"
+        prior = "?" if report.get("auto_unavailable") else before["passed"]
+        packet["tests"] = f"{prior}->{result['passed']}/{report['expected']}"
     elif result:
-        packet["tests"] = f"{result['passed']}/{report['expected']}"
+        packet["tests"] = f"{result['passed']}/{report['expected'] or '?'}"
     if report.get("matched_tests"):
         packet["auto_tests"] = clean(", ".join(report["matched_tests"]), 130)
-        if report.get("auto_unavailable"):
-            packet["verification"] = "baseline unavailable"
+    if report.get("auto_unavailable"):
+        packet["verification"] = "baseline unavailable"
     if "build" in result:
         packet["checks"] = packet.pop("tests", None)
         packet["build"] = "PASS" if result["build"] == 0 else "FAIL"

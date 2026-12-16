@@ -58,3 +58,165 @@ def test_local_only_and_deduplication(tmp_path):
     assert result["sessions"] == result["delegating"] == result["lookups"] == 1
     assert result["dispatches"] == result["support"] == 1 and result["tool_calls"] == 3
     assert "PRIVATE" not in str(result)
+
+
+def test_wrappers_and_completed_turns():
+    def event(n, kind, **data):
+        return json.dumps(
+            dict(
+                timestamp=f"1970-01-01T00:00:{n:02d}Z", payload=dict(type=kind, **data)
+            )
+        ).encode()
+
+    def usage(n):
+        return event(
+            n,
+            "token_count",
+            info=dict(
+                total_token_usage=dict(total_tokens=n),
+                last_token_usage=dict(
+                    input_tokens=100, cached_input_tokens=90, output_tokens=5
+                ),
+            ),
+        )
+
+    lines = [
+        event(1, "task_started"),
+        event(
+            2, "custom_tool_call", input="await eval(load('delegate'))()", call_id="abc"
+        ),
+        usage(3),
+        event(
+            6,
+            "custom_tool_call_output",
+            call_id="abc",
+            output=[
+                dict(type="text", text='{"id":"run-12345678","status":"completed"}')
+            ],
+        ),
+        usage(7),
+        event(8, "task_complete"),
+        event(9, "task_started"),
+        usage(10),
+    ]
+    result = astra_usage.measure(lines, 0, 20, submitted={"run-12345678": 4})
+    assert result["requests"] == 3 and result["complete"] == 1
+    assert result["turn_tokens"] == result["delegated_tokens"] == 30
+    assert result["returned_turns"] == result["dispatches"] == result["indirect"] == 1
+    assert result["after_tokens"] == 15 and result["after_requests"] == 1
+    assert not astra_usage.measure(lines, 0, 20, submitted={"run-12345678": 0})[
+        "dispatches"
+    ]
+
+
+def test_script_lookalikes():
+    def ops(s):
+        return astra_usage.operations(dict(input=s))[0]
+
+    assert ops("await tools['mcp__dsh__dsh_swarm']({})") == {"swarm"}
+    assert ops("await tools.mcp__dsh__dsh_submit({})") == {"submit"}
+    assert not ops("text('tools.mcp__dsh__dsh_submit({})')")
+    assert not ops(
+        "// tools.mcp__dsh__dsh_submit({})\n/* tools.mcp__dsh__dsh_swarm({}) */"
+    )
+    assert not ops("const code=`tools.mcp__dsh__dsh_submit({})`")
+    assert not ops("text('ALL_TOOLS.find(dsh)')")
+
+
+def test_exclude_monitor_and_partial_turns(tmp_path):
+    import hashlib
+
+    home = tmp_path / "sessions"
+    home.mkdir()
+    db = sqlite3.connect(tmp_path / "state_5.sqlite")
+    db.execute(
+        "create table threads (id text,rollout_path text, updated_at int,agent_role text,model text)"
+    )
+    for name in ("monitor", "worker"):
+        path = home / (name + ".jsonl")
+        path.write_text(
+            json.dumps(
+                dict(
+                    timestamp="1970-01-01T00:00:10Z",
+                    payload=dict(
+                        type="token_count",
+                        info=dict(
+                            last_token_usage=dict(
+                                input_tokens=100,
+                                cached_input_tokens=90,
+                                output_tokens=5,
+                            )
+                        ),
+                    ),
+                )
+            )
+            + "\n"
+        )
+        db.execute(
+            "insert into threads values (?,?,20,NULL,'astra')", (name, str(path))
+        )
+    db.commit()
+    db.close()
+    stats = astra_usage.snapshot(
+        tmp_path, 20, observer=hashlib.sha256(b"monitor").hexdigest()
+    )
+    assert stats["sessions"] == 2 and stats["others"]["sessions"] == 1
+    assert stats["others"]["complete"] == 0 and "monitor" not in str(stats)
+
+
+def test_yield_and_wait_keep_original_dispatch():
+    def event(n, kind, **data):
+        return json.dumps(
+            dict(
+                timestamp=f"1970-01-01T00:00:{n:02d}Z", payload=dict(type=kind, **data)
+            )
+        ).encode()
+
+    waiting = "Script running with cell ID g34:810\nWall time 1 seconds"
+    lines = [
+        event(1, "task_started"),
+        event(
+            2,
+            "custom_tool_call",
+            input="await tools.mcp__dsh__dsh_swarm({})",
+            call_id="a",
+        ),
+        event(3, "custom_tool_call_output", call_id="a", output=waiting),
+        event(
+            4,
+            "function_call",
+            call_id="b",
+            name="wait",
+            arguments='{"cell_id":"g34:810","yield_time_ms":1000}',
+        ),
+        event(5, "function_call_output", call_id="b", output=waiting),
+        event(
+            6,
+            "function_call",
+            call_id="c",
+            name="wait",
+            arguments='{"cell_id":"g34:810","yield_time_ms":120000}',
+        ),
+        event(
+            7,
+            "function_call_output",
+            call_id="c",
+            output=[dict(type="text", text='{"id":"run-12345678","status":"review"}')],
+        ),
+        event(
+            8,
+            "token_count",
+            info=dict(
+                last_token_usage=dict(
+                    input_tokens=100, cached_input_tokens=90, output_tokens=7
+                )
+            ),
+        ),
+        event(9, "task_complete"),
+    ]
+    r = astra_usage.measure(lines, 0, 30, submitted={"run-12345678": 2})
+    assert (
+        r["dispatches"] == r["matched_jobs"] == r["short_waits"] == 1
+        and r["waits"] == 2
+    )
+    assert r["after_tokens"] == 17 and r["returned_turns"] == 1

@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 import os
 import signal
+import re
 import time
 
 from brief import clean
@@ -14,6 +15,23 @@ from reasoning import EFFORT
 
 class ProtocolError(Exception):
     pass
+
+
+def rpc_failure(method, error):
+    # Only return fixed categories. Provider error data may echo user input.
+    body = json.dumps(error, ensure_ascii=False).lower()
+    patterns = [
+        ("rate-limit", r"\b429\b|rate.limit|too many requests"),
+        ("timeout", r"timed? ?out|timeout"),
+        ("context-limit", r"context (length|window)|too many input tokens"),
+        ("output-limit", r"max[_ ]?(output[_ ]?)?tokens"),
+        ("upstream", r"\b50[0234]\b|service unavailable"),
+        ("transport", r"connection (reset|closed)|disconnected"),
+    ]
+    for category, pattern in patterns:
+        if re.search(pattern, body):
+            return method + " failed (" + category + ")"
+    return method + " failed"
 
 
 class Client:
@@ -42,8 +60,10 @@ class Client:
                 raise ProtocolError("acp-disconnected")
             msg = json.loads(line)
             if "method" not in msg:
-                if msg.get("id") != self.seq or "error" in msg:
-                    raise ProtocolError(method + " failed")
+                if msg.get("id") != self.seq:
+                    raise ProtocolError("acp-unexpected-response")
+                if "error" in msg:
+                    raise ProtocolError(rpc_failure(method, msg["error"]))
                 return msg["result"]
             if "id" in msg:
                 if msg["method"] == "session/request_permission":
@@ -217,7 +237,7 @@ async def turn(client, root, req, started):
         code=0 if reason == "completed" else 124 if reason == "timeout" else 1,
         reason=reason,
         session=client.session,
-        summary=clean(client.text, 400),
+        summary=clean(client.text, 400) if reason == "completed" else "",
         seconds=round(time.monotonic() - started, 2),
         tools=client.tools,
         steps=0,

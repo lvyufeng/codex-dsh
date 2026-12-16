@@ -1,7 +1,11 @@
 """Expose only the compact DSH job interface to Codex."""
 
 import os
+import asyncio
+from contextlib import asynccontextmanager
+import dashboard
 import pool_bridge
+from tool_schema import compact
 from mcp.server.mcpserver import MCPServer
 from controller import (
     dsh_dashboard,
@@ -14,9 +18,41 @@ from controller import (
     dsh_followup,
 )
 
+
+@asynccontextmanager
+async def lifespan(server):
+    async with pool_bridge.lifespan(server) as state:
+        timer = asyncio.create_task(dashboard.maintain())
+        try:
+            yield state
+        finally:
+            timer.cancel()
+            await asyncio.gather(timer, return_exceptions=True)
+
+
+class CompactServer(MCPServer):
+    _catalog = None
+
+    async def list_tools(self):
+        # The eight tools are registered once before this server starts.
+        if self._catalog is not None:
+            return self._catalog
+        tools = await super().list_tools()
+        self._catalog = [
+            tool.model_copy(
+                update=dict(
+                    input_schema=compact(tool.input_schema),
+                    output_schema=compact(tool.output_schema),
+                )
+            )
+            for tool in tools
+        ]
+        return self._catalog
+
+
 if __name__ == "__main__":
     os.umask(0o077)
-    server = MCPServer("dsh", lifespan=pool_bridge.lifespan)
+    server = CompactServer("dsh", lifespan=lifespan)
     for fn in (
         dsh_dashboard,
         dsh_swarm,

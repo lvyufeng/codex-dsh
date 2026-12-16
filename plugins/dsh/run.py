@@ -435,16 +435,29 @@ def run(case, model, root=None, revision=None):
             dashboard.event(root, "baseline")
         red = verify(case, original) if checked else {}
         save(root / "baseline.json", red)
-    if case.get("matched_tests") and (
-        not red.get("passed", 0) + red.get("failed", 0) or red.get("code") not in (0, 1)
+    if (
+        (
+            case.get("matched_tests")
+            or (case.get("automatic") and case.get("create") and case.get("test"))
+        )
+        and (
+            not (red.get("passed", 0) + red.get("failed", 0))
+            or red.get("code") not in (0, 1)
+        )
+        and red.get("code") in (0, 1, 2, 5)
     ):
-        checked = False
+        # A test for a new module can fail collection before the file exists.
+        # Keep the independent oracle and require a nonempty passing rerun.
         case["auto_unavailable"] = True
-    if checked and (
-        not red["passed"]
-        and not red["failed"]
-        or red["code"] not in (0, 1)
-        or (case["mode"] == "repair" and (red["code"] != 1 or not red["failed"]))
+    if (
+        checked
+        and not case.get("auto_unavailable")
+        and (
+            not red["passed"]
+            and not red["failed"]
+            or red["code"] not in (0, 1)
+            or (case["mode"] == "repair" and (red["code"] != 1 or not red["failed"]))
+        )
     ):
         save(root / "attempts.json", [])
         save(
@@ -462,7 +475,11 @@ def run(case, model, root=None, revision=None):
         )
         print(json.dumps(brief(root), ensure_ascii=False))
         raise SystemExit(2)
-    target = red["passed"] + red["failed"] if checked else None
+    target = (
+        red["passed"] + red["failed"]
+        if checked and not case.get("auto_unavailable")
+        else None
+    )
     history = []
     previous = ""
     retry_file = None
@@ -552,6 +569,12 @@ def run(case, model, root=None, revision=None):
             }
             or (row.get("swarm") and row["code"])
             or (
+                row.get("reason") == "max-tokens"
+                and history[:-1]
+                and history[-2].get("session")
+                and session != history[-2]["session"]
+            )
+            or (
                 row.get("backend") == "acp"
                 and row["code"]
                 and row["reason"] != "max-tokens"
@@ -614,7 +637,17 @@ def run(case, model, root=None, revision=None):
                         dashboard.event(root, "verify")
                     result = verify(case, candidate)
                     row["test"] = result
-                    if result["code"] == 0 and result["passed"] == target:
+                    if (
+                        target is None
+                        and result["passed"] + result["failed"] > 0
+                        and result["code"] in (0, 1)
+                    ):
+                        target = result["passed"] + result["failed"]
+                    if (
+                        result["code"] == 0
+                        and result["passed"] > 0
+                        and result["passed"] == target
+                    ):
                         status = "review"
                         break
                     feedback = (
@@ -627,6 +660,13 @@ def run(case, model, root=None, revision=None):
                         break
             row["feedback"] = feedback[:660]
         elif row["reason"] == "max-tokens":
+            if (
+                not session
+                or row["code"] == 124
+                or any(r["reason"] == "max-tokens" for r in history[:-1])
+            ):
+                stop = "repeated truncation or missing session"
+                break
             feedback = (
                 "Output limit hit. Reduce analysis and edit now.\n" + feedback[-650:]
             )

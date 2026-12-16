@@ -41,7 +41,7 @@ CODEX_DSH_WORKER_PYTHON="$PWD/.venv/bin/python" ./install.sh
 
 ## 看板
 
-让 Codex 调用 `dsh_dashboard` 并打开返回的 HTML 文件。可选的[本机统计](docs/usage.md#optional-astra-accounting)会显示最近一小时的 Astra 用量和派发比例。以下预览使用合成数据。
+让 Codex 调用 `dsh_dashboard` 并打开返回的 HTML 文件。可选的[本机统计](docs/usage.md#optional-astra-accounting)会显示最近一小时分会话的 Astra 用量、派发比例、工具查找和收结果后的消耗。以下预览使用合成数据。
 
 ![任务记录、成员依赖与验证结果](assets/dashboard.png)
 

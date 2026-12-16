@@ -34,6 +34,8 @@ def finish_turn(root, model, prompt, session, worker, *, allow, validate=None):
         row["session"],
     )
     retry["continued"] = True
+    if retry.get("reason") == "max-tokens":
+        retry.update(code=1, summary="")
     retry["seconds"] = round(row.get("seconds", 0) + retry.get("seconds", 0), 2)
     retry["tools"] = row.get("tools", 0) + retry.get("tools", 0)
     retry["prior_pool_hit"] = bool(row.get("pool_hit"))

@@ -213,7 +213,7 @@ def prepare(raw):
     mode = case.get("mode", "auto")
     case["automatic"] = mode == "auto"
     if mode == "auto":
-        mode = "repair" if test else "edit"
+        mode = "repair" if test and not create else "edit"
     if mode not in {"repair", "inspect", "edit"} or not (files or create):
         raise ValueError("Specify selected files or new files")
     if (
@@ -265,10 +265,10 @@ def prepare(raw):
         case["automatic"]
         and not (test or select or support or case.get("build_target"))
         and base == "WORKTREE"
-        and files
+        and (files or create)
         and len(paths) < 40
     ):
-        matches = companion_tests(directory, files, set(paths), remaining)
+        matches = companion_tests(directory, files + create, set(paths), remaining)
         if matches:
             contents.update(matches)
             case["matched_tests"] = list(matches)

@@ -1,6 +1,7 @@
 """Local, read-only HTML operations view. Only allowlisted metadata leaves job storage."""
 
 from contextlib import suppress
+import asyncio
 import fcntl
 import json
 import os
@@ -239,19 +240,47 @@ def render(rows, usage=None):
     )
 
 
-def metering(jobs, refresh):
+def metering(jobs, refresh, rows):
     # Only the device owner can opt the local dashboard into rollout accounting.
-    if jobs != JOBS or not (Path.home() / ".config/codex-dsh/astra-metrics").is_file():
+    marker = Path.home() / ".config/codex-dsh/astra-metrics"
+    if jobs != JOBS or not marker.is_file():
         return None
     saved = jobs.parent / "astra-hour.json"
     cached = read(saved, {})
-    if not refresh and time.time() - cached.get("at", 0) < 60:
+    if (
+        not refresh
+        and isinstance(cached, dict)
+        and "short_waits" in cached
+        and time.time() - cached.get("at", 0) < 60
+    ):
         return cached
     try:
+        observer = marker.read_text().strip()
         summary = astra_usage.snapshot(
-            Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+            Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")),
+            submitted={row["id"]: row["created"] for row in rows if row["created"]},
+            observer=observer if re.fullmatch("[0-9a-f]{64}", observer) else "",
         )
         if summary:
+            recent = [
+                r
+                for r in rows
+                if r["created"] and summary["at"] - 3600 <= r["created"] < summary["at"]
+            ]
+            summary["outcomes"] = {
+                s: sum(r["status"] == s for r in recent)
+                for s in (
+                    "review",
+                    "completed",
+                    "unverified",
+                    "escalate",
+                    "blocked",
+                    "failed",
+                    "running",
+                )
+            }
+            summary["outcomes"]["truncated"] = sum(r["truncated"] for r in recent)
+            summary["outcomes"]["continued"] = sum(r["continued"] for r in recent)
             with tempfile.NamedTemporaryFile(
                 dir=jobs.parent, mode="w", delete=False
             ) as f:
@@ -262,13 +291,25 @@ def metering(jobs, refresh):
         return None
 
 
-def publish(jobs=JOBS, refresh=False):
+async def maintain():
+    """Refresh an opted-in dashboard even when no new DSH jobs arrive."""
+    marker = Path.home() / ".config/codex-dsh/astra-metrics"
+    while True:
+        await asyncio.sleep(60)
+        if marker.is_file():
+            with suppress(OSError, ValueError, TypeError):
+                await asyncio.to_thread(publish, periodic=True)
+
+
+def publish(jobs=JOBS, refresh=False, periodic=False):
     jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
     dest = jobs.parent / "dashboard.html"
     with (jobs.parent / ".dashboard.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if periodic and dest.exists() and time.time() - dest.stat().st_mtime < 55:
+            return
         rows = collect(jobs)
-        usage = metering(jobs, refresh)
+        usage = metering(jobs, refresh, rows)
         body = render(rows, usage)
         with tempfile.NamedTemporaryFile(
             dir=jobs.parent, mode="w", encoding="utf-8", delete=False
@@ -277,7 +318,23 @@ def publish(jobs=JOBS, refresh=False):
         os.replace(out.name, dest)
     return dict(
         path=str(dest),
-        **({"astra": usage} if refresh and usage else {}),
+        **(
+            {
+                "astra": {
+                    k: usage[k]
+                    for k in (
+                        "requests",
+                        "uncached",
+                        "output",
+                        "dispatches",
+                        "lookups",
+                        "partial",
+                    )
+                }
+            }
+            if refresh and usage
+            else {}
+        ),
         jobs=len(rows),
         running=sum(r["status"] == "running" for r in rows),
     )
