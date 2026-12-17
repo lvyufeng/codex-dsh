@@ -18,9 +18,17 @@ VERSION_090 = f"""Codex 主会话负责意图、深度推理、设计、拆分�
 仅用原生 MCP，单任务 Flash Max 直接调用 tools.mcp__dsh__dsh_submit({{task,workspace,files,test}})，只读加 mode:"inspect"。多文件用 tools.mcp__dsh__dsh_swarm({{task,workspace,members,review,test}})，疑难用 M4 Max 与 Flash Max 协作，无关任务用 dsh_batch。workspace 绝对路径，文件相对路径，写入互斥。{TEAM_GUIDANCE}禁止传凭据、私有数据或权重。一次交付调查、修改和验证，优先传已有回归 test，跨模块按需 isolation=project。已知签名直接调用，只取 structuredContent.result。默认等完，纯等待 yield_time_ms=120000，沿用同一 cell。小补丁不重读，大补丁 dsh_evidence({{job,source:"review"}})。独立核对完整变更与测试，缺陷用 dsh_followup 原会话返工最多两轮。冲突、超时或重复失败接管。禁止命令行派发、查询、轮询或自行启动服务。"""
 
 
-POLICY = VERSION_090.replace(
+VERSION_010 = VERSION_090.replace(
     "优先传已有回归 test，",
     "优先传已有回归 test，无测试的 Python 函数传 examples=[[文件,函数名,参数数组,期望值]] 验收边界，",
+)
+
+
+POLICY = VERSION_010.replace(
+    '只读加 mode:"inspect"', '只读加 mode:"inspect" 且 files 必须非空，纯文本只传 task'
+).replace(
+    "优先传已有回归 test，无测试的 Python 函数传 examples=[[文件,函数名,参数数组,期望值]] 验收边界",
+    'test 仅填已有测试相对路径，禁填命令或占位符，inspect 省略 test。无现成测试按需求传 examples=[[文件,函数名,参数数组,期望值]]，Java/C 程序用 [文件,"main",[标准输入],准确输出]。失效提示先纠正，状态不明勿重派',
 )
 
 
@@ -41,6 +49,7 @@ def install(home):
                 PREVIOUS,
                 VERSION_080,
                 VERSION_090.split("\n\n")[1],
+                VERSION_010.split("\n\n")[1],
                 VERSION_082.split("\n\n")[1],
                 VERSION_082.split("\n\n")[1].replace(TEAM_GUIDANCE, ""),
                 VERSION_082.split("\n\n")[1].replace(

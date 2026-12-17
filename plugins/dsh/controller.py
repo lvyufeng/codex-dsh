@@ -104,7 +104,7 @@ async def dsh_submit(
     build_target: str = "",
     examples: list[list] | None = None,
 ) -> str:
-    """One task. Use absolute workspace and relative paths. Edits find tests. Python examples=[[file,func,args,expected]]."""
+    """inspect needs files. test=relative test file, never shell. examples=[[file,func,args,expected]]."""
     request = prepare_request(
         task,
         model,
@@ -159,6 +159,30 @@ def prepare_request(
         raise ValueError("Unsupported model")
     if not task.strip() or len(task) > 6000:
         raise ValueError("Provide a task of 1 to 6000 characters")
+    if mode == "inspect" and not files and context:
+        files, context = context, None
+    if test and (
+        not test.endswith((".py", ".mjs", ".cjs", ".js", ".c", ".java"))
+        or test.startswith(
+            (
+                "-",
+                "/",
+                "gcc ",
+                "cc ",
+                "javac ",
+                "java ",
+                "pytest ",
+                "python ",
+                "python3 ",
+                "node ",
+                "bash ",
+                "sh ",
+                "make ",
+            )
+        )
+        or any(x in test for x in (";", "|", "&", "\n"))
+    ):
+        raise ValueError("Expected a test source path")
     req = dict(model=model, task=task)
     if (
         not isinstance(share_project, bool)

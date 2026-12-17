@@ -49,6 +49,10 @@ Codex requires separate trust for the two bundled [hook definitions](../plugins/
 
 The handler reads the hook event locally. It starts no worker, makes no network calls and stores only empty per-turn markers named by a hash under `PLUGIN_DATA/routing`. Prompt events remove markers older than a day. With missing identifiers or plugin data it passes through. Shell detection is heuristic. The policy applies even when a client lacks hook support. No hook guarantees successful delegation.
 
+## Java verifier
+
+Linux installations can use a system JDK under /usr and Bubblewrap. If no system JDK is available, an operator may pin an existing, trusted image by placing its full `sha256:` image ID in `~/.config/codex-dsh/java-image`. The optional Docker path requires the local Unix socket, a JDK and standard shell utilities including timeout and head. It uses the caller's UID, a read-only source mount, a temporary build filesystem, disabled networking and `--pull=never`. No image is fetched by the verifier. For C, use GCC under /usr and Bubblewrap.
+
 ## Optional context management
 
 On supporting Codex clients, [model_post_turn_compact_threshold_percent](https://developers.openai.com/codex/config-reference/) controls automatic history compaction after a response. The installer leaves that user preference alone. A value of 50 targets half the usable window. Compaction can itself cost tokens and can omit details. Keep important constraints in project instructions and evaluate subsequent low-hit input against completed tasks. Use 0 to turn off this additional trigger.

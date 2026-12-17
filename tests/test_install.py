@@ -120,3 +120,12 @@ def test_upgrade_adds_independent_examples(tmp_path):
     setup_policy.install(tmp_path)
     setup_policy.install(tmp_path)
     assert path.read_text().count("examples=[[") == 1
+
+
+def test_upgrade_native_test_instructions(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(setup_policy.HEADING + "\n" + setup_policy.VERSION_010 + "\n")
+    setup_policy.install(tmp_path)
+    setup_policy.install(tmp_path)
+    assert path.read_text().count("Java/C") == 1
+    assert "files 必须非空" in path.read_text()

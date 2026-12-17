@@ -144,6 +144,11 @@ def put(root, name, body):
     p.write_bytes(body)
 
 
+def _runtime(name):
+    suffix = Path(name).suffix
+    return "node" if suffix in {".js", ".mjs", ".cjs"} else suffix
+
+
 def companion_tests(directory, files, excluded, remaining):
     """Pick only unambiguous local companions, keeping their contents verifier-only."""
     chosen = {}
@@ -162,6 +167,12 @@ def companion_tests(directory, files, excluded, remaining):
                 for kind in ("test", "spec")
                 for ext in (".js", ".mjs", ".cjs")
             ]
+        elif path.suffix == ".c" and not (
+            path.stem.startswith("test_") or path.stem.endswith("_test")
+        ):
+            names = [f"test_{path.stem}.c", f"{path.stem}_test.c"]
+        elif path.suffix == ".java" and not path.stem.endswith("Test"):
+            names = [f"{path.stem}Test.java"]
         else:
             continue
         folders = {
@@ -176,6 +187,12 @@ def companion_tests(directory, files, excluded, remaining):
         if path.parent.parts[:1] == ("src",) and len(path.parent.parts) > 1:
             rest = Path(*path.parent.parts[1:])
             folders |= {Path("tests") / rest, Path("tests/unit") / rest}
+        if path.suffix == ".java" and path.parent.parts[:3] == (
+            "src",
+            "main",
+            "java",
+        ):
+            folders.add(Path("src/test/java", *path.parent.parts[3:]))
         candidates = {
             str(parent / name) for parent in folders for name in names
         } - excluded
@@ -198,7 +215,8 @@ def companion_tests(directory, files, excluded, remaining):
         remaining -= len(body)
         if len(chosen) + len(excluded) >= 40 or len(chosen) >= 6:
             break
-    if len({name.endswith(".py") for name in chosen}) > 1:
+    runtimes = {_runtime(name) for name in chosen}
+    if len(runtimes) > 1 or (runtimes & {".java", ".c"} and len(chosen) != 1):
         return {}
     return chosen
 
@@ -244,16 +262,25 @@ def prepare(raw):
     if len(paths) > 40 or len(set(paths)) != len(paths) or len(select) > 512:
         raise ValueError("Select distinct files and keep the test separate")
     if test and (
-        Path(test).suffix not in {".py", ".js", ".mjs", ".cjs"}
+        Path(test).suffix not in {".py", ".js", ".mjs", ".cjs", ".c", ".java"}
         or (select and not test.endswith(".py"))
     ):
         raise ValueError(
-            "Use a pytest module or Node test file and reserve select for pytest"
+            "Use a pytest module or Node test file, or a Java or C test, "
+            "and reserve select for pytest"
         )
     for name in paths:
         check_path(name)
         if any(str(p) in paths for p in Path(name).parents):
             raise ValueError("Overlapping paths")
+    if (
+        test
+        and Path(test).suffix in {".c", ".java"}
+        and not any(Path(n).suffix == Path(test).suffix for n in files + create)
+    ):
+        raise ValueError(
+            "Provide the corresponding source for an explicit Java or C test"
+        )
     base = case.get("base", "WORKTREE")
     oracle = case.get("oracle", base)
     case["base"] = revision(directory, base)

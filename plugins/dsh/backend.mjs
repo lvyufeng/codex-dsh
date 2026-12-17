@@ -53,7 +53,7 @@ const row = {
 process.env.DSH_HEADLESS_LEDGER = join(root, "ledger.jsonl");
 delete process.env.DSH_HEADLESS_LOG_TASKS;
 recordAndAppend({
-  client: { name: "codex-dsh", version: "0.10.0" },
+  client: { name: "codex-dsh", version: "0.11.0" },
   tool: "dsh_execute", task, cwd: process.cwd(), permission,
   result: { ...result, ok, reason: row.reason }, extra: { model, steps, missing },
 });

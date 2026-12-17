@@ -7,6 +7,9 @@ import dashboard
 import pool_bridge
 from tool_schema import compact
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp import types
+from dispatch_errors import failure_packet
 from controller import (
     dsh_dashboard,
     dsh_swarm,
@@ -32,6 +35,18 @@ async def lifespan(server):
 
 class CompactServer(MCPServer):
     _catalog = None
+
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except (ToolError, UnexpectedToolError) as error:
+            if name not in {"dsh_submit", "dsh_batch", "dsh_swarm"}:
+                raise
+            packet = failure_packet(arguments, error.__cause__)
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text=packet)],
+                structured_content={"result": packet},
+            )
 
     async def list_tools(self):
         # The eight tools are registered once before this server starts.

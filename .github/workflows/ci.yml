@@ -30,8 +30,10 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap make python3-pytest
-          python -m pip install -r requirements-dev.txt
+          sudo apt-get install -y bubblewrap make python3-pytest gcc openjdk-17-jdk-headless
+          python -m pip install -r requirements-dev.txt -r requirements.txt
+          sudo update-alternatives --set java /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+          sudo update-alternatives --set javac /usr/lib/jvm/java-17-openjdk-amd64/bin/javac
           # The isolated verifier mounts only /usr and calls the system Python.
           sudo install -m 755 "$(command -v node)" /usr/local/bin/node
 

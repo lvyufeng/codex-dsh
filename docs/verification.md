@@ -93,3 +93,9 @@ A synthetic rollout with a prior turn outside the reporting window, duplicate us
 One native MCP batch ran three isolated tasks, each with a confirmed Max setting. Flash created a Python function without an existing test and passed three independent examples. M4 edited a nested module in explicit edit mode. Discovery found the mirrored pytest file under tests/unit and the score improved from one to three of three. Flash created a function and two tests in the same patch. Both ran successfully and the patch retained unverified status. The examples are synthetic. They do not estimate production verification rates.
 
 An earlier development run found a companion module whose imports were unavailable inside the selected snapshot. The runner escalated that job. Offline tests cover imports from selected subdirectories, frozen examples during retry, standalone patch tests, invalid contracts, and the static-only mode. Selected snapshots may still lack project dependencies. Supply appropriate context or use project isolation when needed.
+
+## Dispatch diagnostics and standalone programs in 0.11.0
+
+The in-process MCP host returned structured hints for empty inspection scope, an invalid mode and a shell command supplied in the test field. Rollout fixtures distinguish an explicitly rejected attempt, an output without an ID and a linked job. A simulated low-hit request after an idle interval verifies the separate counter. These observations cannot establish the cause of a cache miss or a token savings rate.
+
+A live native batch used two isolated examples. Flash corrected a C function and the automatically matched C harness went from zero of one to one of one. M4 created a Java program without an initial source and passed both independent standard input and output cases. Offline checks exercise a packaged Java assertion harness, deliberate wrong answers, retry, compile-only handling and rejection of a compile error as evidence of a failing repair baseline.

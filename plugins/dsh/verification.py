@@ -27,6 +27,27 @@ def validate_examples(case, contents):
         )
     if len(json.dumps(items, allow_nan=False)) > 8192:
         raise ValueError("Example limit exceeded")
+    first = items[0]
+    if (
+        isinstance(first, list)
+        and first
+        and isinstance(first[0], str)
+        and first[0].endswith((".java", ".c"))
+    ):
+        if case.get("test") or len(items) > 4 or first[0] not in selected:
+            raise ValueError("Use 1-4 stdin cases for one selected file without a test")
+        for item in items:
+            if (
+                not isinstance(item, list)
+                or len(item) != 4
+                or item[:2] != [first[0], "main"]
+                or not isinstance(item[2], list)
+                or len(item[2]) != 1
+                or not isinstance(item[2][0], str)
+                or not isinstance(item[3], str)
+            ):
+                raise ValueError("Expected [file, main, [stdin], stdout]")
+        return
     for item in items:
         if (
             not isinstance(item, list)
@@ -73,6 +94,13 @@ def supplied_tests(changed):
             p.suffix in (".js", ".mjs", ".cjs") and p.stem.endswith((".test", ".spec"))
         ):
             paths.append(name)
+        elif (p.suffix == ".java" and p.stem.endswith("Test")) or (
+            p.suffix == ".c"
+            and (p.stem.startswith("test_") or p.stem.endswith("_test"))
+        ):
+            paths.append(name)
+    if any(n.endswith((".java", ".c")) for n in paths) and len(paths) > 1:
+        return []
     if len(paths) > 6 or len({p.endswith(".py") for p in paths}) > 1:
         return []
     return sorted(paths)

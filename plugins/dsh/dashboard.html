@@ -56,12 +56,14 @@ if(usage){
     meter.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===active)));
     const share=u.tool_calls?(100*u.dispatches/u.tool_calls).toFixed(1)+"%":"—";
     const overview=pairs([
-      ["非缓存输入 + 输出",fmt(u.uncached+u.output)],["Astra 请求",fmt(u.requests)],["派发会话 / 活跃会话",u.delegating+" / "+u.sessions],["派发 / 工具调用记录",u.dispatches+" / "+u.tool_calls],["派发占比",share]
+      ["非缓存输入 + 输出",fmt(u.uncached+u.output)],["Astra 请求",fmt(u.requests)],["派发会话 / 活跃会话",u.delegating+" / "+u.sessions],["派发尝试 / 工具记录",u.dispatches+" / "+u.tool_calls],["派发占比",share]
     ]);
     const details=(u.breakdown||[]).map((r,i)=>'<tr><td>#'+(i+1)+'</td>'+[r.uncached+r.output,r.requests,r.dispatches,r.matched_jobs,r.lookups,r.complete,r.returned_turns?r.after_tokens:null].map(n=>'<td>'+(n==null?'—':fmt(n))+'</td>').join('')+'</tr>').join('');
     $("figures").innerHTML=overview+
       '<p>非缓存输入 '+fmt(u.uncached)+' · 输出 '+fmt(u.output)+' · 缓存输入 '+fmt(u.cached)+' · 工具查找 '+fmt(u.lookups)+' 次（返回约 '+fmt(u.lookup_chars)+' 字符） · 关联任务 '+fmt(u.matched_jobs)+' 个 · 等待 '+fmt(u.waits)+' 次（短等待 '+fmt(u.short_waits)+'）</p>'+
+      '<p>关联派发 '+fmt(u.linked_dispatches)+' · 参数被拒 '+fmt(u.invalid_dispatches)+' · 无任务 ID 的返回 '+fmt(u.missing_results)+' · 关联任务的完整轮次 '+fmt(u.confirmed_turns)+' · 每轮平均 '+(u.confirmed_turns?fmt(Math.round(u.confirmed_tokens/u.confirmed_turns)):'—')+' token</p>'+
       '<p>长请求 '+fmt(u.long_requests)+' · 低命中 '+fmt(u.cold_requests)+' 次（未缓存 '+fmt(u.cold_uncached)+'） · 其中跨轮首请求 '+fmt(u.cold_resumes)+' 次（未缓存 '+fmt(u.cold_resume_uncached)+'）</p>'+
+      '<p>闲置一小时后低命中 '+fmt(u.idle_resumes)+' 次（未缓存 '+fmt(u.idle_uncached)+'） · 上下文压缩 '+fmt(u.compactions)+' 次</p>'+
       '<p>完整轮次 '+fmt(u.complete)+' · 有派发 '+fmt(u.delegated_turns)+' · 有可关联结果 '+fmt(u.returned_turns)+' · 最后一次结果返回后 '+(u.returned_turns?fmt(u.after_tokens)+' token / '+fmt(u.after_requests)+' 次请求':'—')+'</p>'+
       '<details id="breakdown"><summary>分会话明细与统计口径</summary><div class="scroll"><table><thead><tr><th>排名</th><th>非缓存 + 输出</th><th>请求</th><th>派发</th><th>关联任务</th><th>查找</th><th>完整轮次</th><th>返回后 token</th></tr></thead><tbody>'+details+'</tbody></table></div>'+
       '<small>长请求至少 65,536 输入 token，低命中指缓存占比不超过 10%。跨轮仅统计已观察到上一轮结束的情况。按用量排序，编号仅在当前快照内有效。其他会话排除已设定的观察会话。完整轮次要求开始和结束都在窗口内。返回后统计包含验收及后续工作，不等于浪费。直接派发按工具调用记录计，封装调用用本机任务 ID 和时间辅助匹配，可能漏计。</small></details>';
@@ -72,7 +74,7 @@ if(usage){
   drawMeter();
   if(usage.outcomes){
     const o=usage.outcomes;
-    $("stats").insertAdjacentHTML("beforebegin",'<div class="health"><b>全机近一小时 · DSH</b>　代码补丁独立验证 '+o.independently_checked+'/'+o.code+'　随附自测通过 '+o.self_checked+'　文档补丁 '+o.documents+'　未验证合计 '+o.unverified+'　请求接管 '+o.escalate+'　截断续接 '+o.continued+'　仍然截断 '+o.truncated+'</div>');
+    $("stats").insertAdjacentHTML("beforebegin",'<div class="health"><b>全机近一小时 · DSH</b>　代码补丁独立验证 '+o.independently_checked+'/'+o.code+'　仅编译检查通过 '+o.compiled+'　随附自测通过 '+o.self_checked+'　文档补丁 '+o.documents+'　未验证合计 '+o.unverified+'　请求接管 '+o.escalate+'　截断续接 '+o.continued+'　仍然截断 '+o.truncated+'</div>');
   }
 }
 const total=rows.length;
@@ -97,7 +99,7 @@ function detail(r){
  const effort={max:"Max 已确认",unknown:"—",partial:"部分确认",configured:"仅配置 Max"}[r.effort];
  const head='<div class="detailtop"><div class="row"><span class="mono">'+safe(r.id)+'</span>'+pill(r)+'</div><p class="muted">'+safe(r.project)+' · '+(r.projectMode?'项目隔离':'独立快照')+' · '+safe(kinds[r.mode])+' · '+safe(r.model)+'</p></div>';
  const dep='<div class="block"><div class="row"><h3>成员与依赖</h3><small>'+r.members.length+' 个协作成员</small></div>'+flow(r.members)+pairs([["跨任务恢复",r.resumed],["连接复用",r.pool_hits],["成员协商",r.exchanges]])+'</div>';
- const verify='<div class="block"><div class="row"><h3>执行与验收</h3><small>'+safe(effort)+' · '+r.confirmed+'/'+r.turns+' 轮</small></div>'+pairs([["检查通过",r.expected!=null?(r.passed??0)+"/"+r.expected:null],["随附自测通过",r.self_tests??null],["验证来源",safe(r.verification||"—")],["独立审查",r.review?"通过":null],["构建",r.build==null?null:r.build===0?"通过":"失败"],["执行轮数",r.rounds],["执行耗时",r.seconds?r.seconds+" s":null],["自动返工",r.retries],["输出上限",r.outputLimit||null],["截断续接",r.continued],["仍然截断",r.truncated]])+(r.checkout?'<p class="muted">已生成持久 Git 工作树</p>':'')+'</div>';
+ const verify='<div class="block"><div class="row"><h3>执行与验收</h3><small>'+safe(effort)+' · '+r.confirmed+'/'+r.turns+' 轮</small></div>'+pairs([["检查通过",r.expected!=null?(r.passed??0)+"/"+r.expected:null],["编译检查",r.compile==null?null:r.compile===0?"通过":r.compile===2?"失败":"不可用"],["随附自测通过",r.self_tests??null],["验证来源",safe(r.verification||"—")],["独立审查",r.review?"通过":null],["构建",r.build==null?null:r.build===0?"通过":"失败"],["执行轮数",r.rounds],["执行耗时",r.seconds?r.seconds+" s":null],["自动返工",r.retries],["输出上限",r.outputLimit||null],["截断续接",r.continued],["仍然截断",r.truncated]])+(r.checkout?'<p class="muted">已生成持久 Git 工作树</p>':'')+'</div>';
  const timeline='<div class="block"><h3>主会话操作</h3>'+pairs([["要求返工",r.followups],["取证",r.evidence],["请求取消",r.cancel]])+(r.trace.length?'<div class="log">'+r.trace.map(([a,t])=>'<div>'+actions[a]+'<small>'+time(t)+'</small></div>').join("")+'</div>':'<p class="muted">此任务没有操作记录</p>')+'</div>';
  return head+dep+verify+timeline;
 }

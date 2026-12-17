@@ -29,6 +29,14 @@ FIELDS = (
     "output",
     "tool_calls",
     "dispatches",
+    "invalid_dispatches",
+    "missing_results",
+    "linked_dispatches",
+    "confirmed_turns",
+    "confirmed_tokens",
+    "idle_resumes",
+    "idle_uncached",
+    "compactions",
     "support",
     "lookups",
     "sessions",
@@ -76,6 +84,7 @@ def measure(lines, since, now, submitted=None):
     totals = Counter()
     previous = None
     completed = resuming = False
+    ended = None
     pending = {}
     observed = set()
     yielded = {}
@@ -85,6 +94,7 @@ def measure(lines, since, now, submitted=None):
             k in line
             for k in (
                 b"token_count",
+                b'"compacted"',
                 b"function_call",
                 b"custom_tool_call",
                 b"task_started",
@@ -96,7 +106,7 @@ def measure(lines, since, now, submitted=None):
         try:
             obj = json.loads(line)
             e = obj["payload"]
-            event = e["type"]
+            event = "compacted" if obj.get("type") == "compacted" else e["type"]
             t = datetime.fromisoformat(
                 obj["timestamp"].replace("Z", "+00:00")
             ).timestamp()
@@ -104,6 +114,7 @@ def measure(lines, since, now, submitted=None):
             # requests outside it. An absent predecessor gives no resume evidence.
             if event == "task_complete":
                 completed, resuming = True, False
+                ended = t
             elif event == "task_started":
                 resuming, completed = completed, False
             elif event == "turn_aborted":
@@ -130,6 +141,10 @@ def measure(lines, since, now, submitted=None):
                     if cached * 10 <= inp:
                         totals.update(cold_requests=1, cold_uncached=inp - cached)
                         if resumed:
+                            if ended is not None and t - ended >= 3600:
+                                totals.update(
+                                    idle_resumes=1, idle_uncached=inp - cached
+                                )
                             totals.update(
                                 cold_resumes=1, cold_resume_uncached=inp - cached
                             )
@@ -141,6 +156,8 @@ def measure(lines, since, now, submitted=None):
                 continue
             if not since <= t < now:
                 continue
+            if event == "compacted":
+                totals["compactions"] += 1
             if event == "task_started":
                 turn = Counter()
                 pending.clear()
@@ -148,6 +165,10 @@ def measure(lines, since, now, submitted=None):
             elif event in ("task_complete", "turn_aborted"):
                 if event == "task_complete" and turn and turn["requests"]:
                     totals.update(complete=1, turn_tokens=turn["tokens"])
+                    if turn["confirmed"]:
+                        totals.update(
+                            confirmed_turns=1, confirmed_tokens=turn["tokens"]
+                        )
                     if turn["dispatch"]:
                         totals.update(
                             delegated_turns=1, delegated_tokens=turn["tokens"]
@@ -208,6 +229,12 @@ def measure(lines, since, now, submitted=None):
                 if lookup:
                     totals["lookup_chars"] += len(output)
                 if "run-" not in output:
+                    if dispatch and not cell:
+                        clean = output.replace(chr(92) + '"', '"')
+                        if re.search(r'"status"\s*:\s*"invalid"', clean):
+                            totals["invalid_dispatches"] += 1
+                        else:
+                            totals["missing_results"] += 1
                     continue
                 hits = {j for j in JOBS.findall(output) if j in submitted}
                 linked = {
@@ -218,6 +245,9 @@ def measure(lines, since, now, submitted=None):
                 if linked:
                     observed.update(linked)
                     totals["matched_jobs"] += len(linked)
+                    totals["linked_dispatches"] += 1
+                    if turn is not None:
+                        turn["confirmed"] = 1
                     if not dispatch:
                         totals.update(dispatches=1, indirect=1)
                         if turn is not None:

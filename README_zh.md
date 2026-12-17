@@ -10,6 +10,8 @@
 
 **0.10.0 验证更新**　自动模式和显式编辑都会查找配套测试。无现成测试时可传入 [Python 验收样例](docs/usage.md#independent-examples-and-patch-supplied-tests)。随补丁提交的测试单列为自测。单任务要跳过执行测试时请用 `mode="patch"`。
 
+**0.11.0** 支持 [Java 和 C 独立程序验收](docs/usage.md#standalone-java-and-c)，新增派发错误提示、无任务 ID 返回与长时间闲置后的缓存统计。`test` 只填已有测试相对路径，没有就省略。
+
 ## 快速安装
 
 已验证的环境为 Linux、Git、Python 3.12、支持插件的 Codex CLI 和已配置的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。**目前要求 DSH Web 配置中有 Octopus 提供商和支持 Max 的模型路由。** 安装前请查看[环境要求](docs/installation.md#prerequisites)。

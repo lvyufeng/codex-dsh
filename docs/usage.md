@@ -39,7 +39,7 @@ Codex calls native MCP tools. Use the same main conversation to plan, dispatch a
 
 With WORKTREE (default), inputs are snapshotted from the current files on disk, including selected uncommitted files. Git is optional. For committed snapshots set base to a Git revision and use the repository root. All selected paths are relative. Use context for additional worker-visible, read-only references and support for verifier-only dependencies. Select up to 40 distinct files and 2 MiB of approved UTF-8 sources, documentation or diagnostics. Path checks reject symlinks and common private names. Content classification and permission to share remain the supervisor's responsibility.
 
-Automatic verification supports a pytest file or Node's built-in test runner. The select expression applies to pytest. Tests run under Bubblewrap without network access against a fresh copy including the frozen verifier inputs. Use edit for other languages and verification methods. Only an explicit project build target runs Make. Jobs do not install dependencies or publish changes.
+Automatic verification supports pytest, Node's built-in test runner and standalone C and Java programs on Linux. The select expression applies to pytest. Tests run under Bubblewrap without network access against a fresh copy including the frozen verifier inputs. Use edit for other languages and verification methods. Only an explicit project build target runs Make. Jobs do not install dependencies or publish changes.
 
 ### Automatic verification
 
@@ -65,6 +65,28 @@ The runner materializes examples only inside the isolated verifier, alongside an
 Discovery checks exact filenames including mirrored `src` paths, `test/`, `tests/unit/` and JS test extensions. For Python auto checks, the verifier adds the snapshot's src and selected module directories to its import path. It does not read missing dependencies from the live workspace.
 
 When no independent check is available, up to six changed pytest or Node test files of one runtime can run inside the verifier. A passing result appears as `self_tests` with status `unverified`. It cannot establish independent acceptance. Markdown edits receive a static check for unclosed top-level fenced blocks. Review prose and links separately.
+
+### Standalone Java and C
+
+On Linux, use one frozen C test with a main function returning zero on success or one Java test class with a main method. Java runs with assertions enabled. Discovery recognizes `test_value.c`, `value_test.c`, `ValueTest.java` and mirrored Maven source and test paths. Use selected support files for required source dependencies. Ambiguous or mixed test runtimes are skipped. The runner does not resolve Maven dependencies or launch JUnit.
+
+For a program with a main entry point, specify up to four exact stdin and stdout cases in an edit without a separate test. Include the final newline when expected.
+
+```json
+{
+  "workspace": "/absolute/project",
+  "mode": "edit",
+  "task": "Double one input integer and print the result with a newline.",
+  "create": ["Main.java"],
+  "examples": [["Main.java", "main", ["-4\n"], "-8\n"], ["Main.java", "main", ["0\n"], "0\n"]]
+}
+```
+
+A standalone check runs in an isolated snapshot with fixed compiler arguments. C uses GCC with C11. Java uses javac with annotation processing disabled. Use a trusted local JDK or the optional [pinned local image](installation.md#java-verifier). Compilation alone, missing compilers and patch-supplied tests cannot earn independent review status. Without a test the runner checks C syntax or Java compilation where possible. A missing dependency can require additional context. Use `mode="patch"` to disable executable checks.
+
+### Correcting a rejected dispatch
+
+For inspect mode select nonempty relative files or context, and omit test. For text alone supply a task. A native submission can report `status="invalid"` with a short corrective hint. Supply a single test filename, never a command. On an unknown status, check whether a job already started before retrying. A missing result does not prove a worker failed.
 
 ## Project workspaces and local builds
 
@@ -97,6 +119,8 @@ The activity log counts explicit follow-up, evidence and cancellation requests. 
 ### Optional Astra accounting
 
 The device owner can enable the rolling hour panel by creating the empty marker `~/.config/codex-dsh/astra-metrics`. It is disabled by default. The dashboard reads local Codex primary Astra rollout files through the read-only state index. It persists only aggregate counts in the report and in `astra-hour.json` beside it. Remove the marker and refresh the dashboard to hide the panel. Remove the aggregate file separately if no longer needed.
+
+The panel separates attempts, calls linked to submitted jobs, explicitly invalid inputs and final outputs with no job ID. Counts can differ for batches, hidden results and jobs outside the window. The confirmed-turn mean uses complete turns with a linked submission, including any subsequent takeover cost. It does not establish successful delivery. Long-idle low hits count first requests at least an hour after an observed prior completion. Compaction counts come from local history events.
 
 The panel flags requests with at least 65,536 input tokens and at most 10% cached input. It counts a low-hit first request separately when a previous completed turn and the subsequent turn start are both visible. The numbers describe observed usage. They cannot establish eviction, billing or savings. The code patch denominator includes review and unverified candidates, excluding documentation-only changes. Patch-supplied tests are displayed separately.
 

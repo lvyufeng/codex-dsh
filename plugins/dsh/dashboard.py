@@ -191,6 +191,7 @@ def describe(root):
         review=last.get("review") == "PASS",
         verification=label(report.get("verification_kind")),
         self_tests=last.get("self_tests", {}).get("passed"),
+        compile=last.get("compile") if type(last.get("compile")) is int else None,
         documentation=bool(task.get("files") or task.get("create"))
         and all(
             path.lower().endswith((".md", ".mdx", ".rst"))
@@ -257,7 +258,7 @@ def metering(jobs, refresh, rows):
     if (
         not refresh
         and isinstance(cached, dict)
-        and "cold_requests" in cached
+        and "linked_dispatches" in cached
         and time.time() - cached.get("at", 0) < 60
     ):
         return cached
@@ -295,6 +296,7 @@ def metering(jobs, refresh, rows):
             code = [r for r in patches if not r["documentation"]]
             summary["outcomes"].update(
                 code=len(code),
+                compiled=sum(r["compile"] == 0 for r in code),
                 documents=len(patches) - len(code),
                 independently_checked=sum(r["status"] == "review" for r in code),
                 self_checked=sum(bool(r["self_tests"]) for r in code),

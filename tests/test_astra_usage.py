@@ -262,3 +262,61 @@ def test_cold_resume_and_long_request_counters():
     assert s["requests"] == 4 and s["uncached"] == 391000 and s["output"] == 85
     assert s["long_requests"] == 3 and s["cold_requests"] == 2
     assert s["cold_uncached"] == 379000 and s["cold_resumes"] == 1
+
+
+def test_dispatch_outcomes_and_idle_miss():
+    def row(t, typ, **kw):
+        return json.dumps(
+            dict(
+                timestamp=datetime.fromtimestamp(t, timezone.utc).isoformat(),
+                payload=dict(type=typ, **kw),
+            )
+        ).encode()
+
+    lines = [
+        row(1, "task_complete"),
+        row(4000, "task_started"),
+        row(
+            4001,
+            "token_count",
+            info=dict(
+                last_token_usage=dict(
+                    input_tokens=100000, cached_input_tokens=0, output_tokens=30
+                )
+            ),
+        ),
+    ]
+    for i, out in enumerate(
+        ['{"status":"invalid"}', "undefined", '{"id":"run-12345678","status":"review"}']
+    ):
+        lines.extend(
+            [
+                row(
+                    4002 + i * 2,
+                    "custom_tool_call",
+                    input="tools.mcp__dsh__dsh_submit({})",
+                    call_id=str(i),
+                ),
+                row(
+                    4003 + i * 2, "custom_tool_call_output", call_id=str(i), output=out
+                ),
+            ]
+        )
+    lines.extend(
+        [
+            json.dumps(
+                dict(type="compacted", timestamp="1970-01-01T01:06:48Z", payload={})
+            ).encode(),
+            row(4010, "task_complete"),
+        ]
+    )
+    r = astra_usage.measure(lines, 2000, 5000, {"run-12345678": 4006})
+    assert (
+        r["dispatches"] == 3
+        and r["invalid_dispatches"]
+        == r["missing_results"]
+        == r["linked_dispatches"]
+        == 1
+    )
+    assert r["idle_resumes"] == r["compactions"] == r["confirmed_turns"] == 1
+    assert r["confirmed_tokens"] == 100030 and r["idle_uncached"] == 100000

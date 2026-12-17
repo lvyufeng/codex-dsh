@@ -72,6 +72,8 @@ def brief(root):
         packet["tests"] = f"{result['passed']}/{report['expected'] or '?'}"
     if report.get("examples"):
         packet["examples"] = report["examples"]
+    if "compile" in last:
+        packet["compile"] = {0: "PASS", 2: "FAIL"}.get(last["compile"], "unavailable")
     if last.get("self_tests"):
         own = last["self_tests"]
         packet["self_tests"] = {
