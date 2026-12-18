@@ -226,6 +226,14 @@ Codex uses native MCP. The serve command is the stdio transport entry point. The
 
 The summary and targeted excerpts reduce data returned to the primary chat. They do not measure primary model usage. Run python3 -B plugins/dsh/digest.py for DSH statistics. Compare equal-quality results and include unsuccessful attempts, cache reads and integration work before estimating savings.
 
+## Verification and recovery in 0.11.5
+
+For a Bash script, pass a frozen harness such as `test="tests/test_tool.sh"`. The harness can define mock functions before sourcing the selected script. For exact output use `examples=[["tool.sh","main",["42\n"],"42\n"]]`. Runs use the isolated verifier. A nonzero exit fails the check. A missing runtime or command can make the check inconclusive.
+
+For a single JSON file, use a frozen `test="settings.schema.json"` with the local jsonschema library. External schema references are disabled. Unique companion tests and sibling schemas can be discovered automatically. Static checks, patch-supplied tests and blind reviews alone do not establish independent behavioral correctness.
+
+On a failed frozen example, a worker receives a case number and bounded mismatch details instead of raw arguments and output. When a Python module is unambiguously present in the snapshot, the verifier can retry collection with its parent on the import path. Recovery never downloads dependencies. Unresolved environment errors require local investigation. The three-turn limit and Max reasoning requirement still apply.
+
 ## Terminal examples
 
 Codex sessions use native MCP tools only. If tools are unavailable, Codex handles the work locally. Shell jobs with CODEX_THREAD_ID set are rejected. The examples below are for manual use outside Codex. The CLI uses the current directory unless --workspace is given. Each example is independent.

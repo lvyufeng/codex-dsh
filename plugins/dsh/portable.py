@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from diagnosis import mismatch
 
 CPP = (".cpp", ".cc", ".cxx")
 HEADERS = (".hpp", ".hh", ".hxx", ".h", ".inc")
@@ -108,7 +109,13 @@ def mac_native(case, root):
         args += [
             "-I.",
             "-Iinclude",
-            *sorted({"-I" + str(Path(n).parent) for n in names}),
+            *sorted(
+                {
+                    "-I" + str(Path(n).parent)
+                    for n in names + case["support"] + case.get("context", [])
+                    if n in names or n.endswith(HEADERS)
+                }
+            ),
         ]
         args += ["./" + n for n in names]
         args += ["-fsyntax-only"] if case.get("_compile") else ["-o", exe]
@@ -136,7 +143,14 @@ def mac_native(case, root):
             for i, item in enumerate(items or [None]):
                 proc = invoke([exe], item[2][0].encode() if item else b"")
                 if proc.returncode or item and proc.stdout != item[3].encode():
-                    return result(1, "Native test failed", i, max(len(items), 1) - i)
+                    return result(
+                        1,
+                        mismatch(i, item[3].encode(), proc.stdout)
+                        if item and not proc.returncode
+                        else "Native test failed",
+                        i,
+                        max(len(items), 1) - i,
+                    )
             return result(0, passed=max(1, len(items)))
         except subprocess.TimeoutExpired:
             return result(124, "Native check timeout")

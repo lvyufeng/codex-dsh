@@ -33,7 +33,7 @@ def validate_examples(case, contents):
         isinstance(first, list)
         and first
         and isinstance(first[0], str)
-        and first[0].endswith((".java", ".cpp", ".cc", ".cxx", ".c"))
+        and first[0].endswith((".java", ".cpp", ".cc", ".cxx", ".c", ".sh"))
     ):
         if case.get("test") or len(items) > 4 or first[0] not in selected:
             raise ValueError("Use 1-4 stdin cases for one selected file without a test")
@@ -72,14 +72,24 @@ import sys
 import pytest
 
 cases = json.loads(%r)
-@pytest.mark.parametrize("path,func,args,expected", cases, ids=[f"dsh{i}" for i in range(len(cases))])
-def test_example(path, func, args, expected):
+@pytest.mark.parametrize("index,case", list(enumerate(cases)), ids=[f"dsh{i}" for i in range(len(cases))])
+def test_example(index,case):
+    path,func,args,expected=case
     spec = importlib.util.spec_from_file_location("_dsh_target", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     actual = getattr(module, func)(*args)
-    assert json.dumps(actual, allow_nan=False, sort_keys=True) == json.dumps(expected, allow_nan=False, sort_keys=True)
+    if json.dumps(actual, allow_nan=False, sort_keys=True) != json.dumps(expected, allow_nan=False, sort_keys=True):
+        kind=type(actual).__name__ if type(actual) in (int,float,bool,type(None)) else "other"
+        if type(actual) in (str,list,dict):
+            kind=f"{type(actual).__name__}({len(actual)})"
+        diff="different"
+        if type(expected)!=type(actual): diff="type"
+        elif type(actual) in (int,float): diff="lower" if actual<expected else "higher"
+        elif isinstance(actual,str) and actual.strip()==expected.strip(): diff="whitespace"
+        elif isinstance(actual,list) and sorted(map(repr,actual))==sorted(map(repr,expected)): diff="order"
+        pytest.fail(f"DSH_DIFF_{index}={kind}/{diff}",pytrace=False)
 """
         % json.dumps(items, allow_nan=False)
     ).encode()
@@ -136,7 +146,7 @@ def supplied_tests(changed):
 
 def python_path(case, root):
     # Only use paths inside the isolated snapshot. Do not consult the live tree.
-    paths = [root]
+    paths = [root] + [root + "/" + p for p in case.get("_import_roots", [])]
     if case.get("matched_tests") or case.get("examples") or case.get("_self"):
         paths.append(root + "/src")
         for name in case.get("files", []) + case.get("create", []):

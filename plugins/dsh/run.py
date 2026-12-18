@@ -15,6 +15,8 @@ import tempfile
 import yaml
 
 import dashboard
+import contracts
+from diagnosis import example_hint, recovery_paths
 from portable import CPP, HEADERS, build_script, mac_command, mac_native
 from native_checks import verify_native
 import executor
@@ -22,7 +24,7 @@ from reasoning import EFFORT, require_catalog, UnsupportedEffort
 import swarm
 import project_tree
 from recovery import finish_turn, rounds
-from checks import syntax_errors
+from checks import syntax_errors, reference_errors
 from verification import (
     CONTRACT,
     contract_source,
@@ -296,10 +298,18 @@ def verify_step(case, files):
         tempfile.TemporaryDirectory(dir=LAB) as scratch,
     ):
         root = Path(td)
+        initial_case = case
         snapshot = case["_snapshot"]
-        native = case["test"].endswith((".java", ".c") + CPP) or bool(
-            case.get("examples")
-            and case["examples"][0][0].endswith((".java", ".c") + CPP)
+        shell = case["test"].endswith(".sh") or bool(
+            case.get("examples") and case["examples"][0][0].endswith(".sh")
+        )
+        native = (
+            shell
+            or case["test"].endswith((".java", ".c") + CPP)
+            or bool(
+                case.get("examples")
+                and case["examples"][0][0].endswith((".java", ".c") + CPP)
+            )
         )
         if case.get("examples") and not native:
             tests = list(
@@ -321,6 +331,11 @@ def verify_step(case, files):
             put(root, CONTRACT, contract_source(case["examples"]))
         for path, body in files.items():
             put(root, path, body)
+        if not case.get("_make"):
+            if shell:
+                return contracts.bash(case, root, scratch, linux_sandbox(td))
+            if case["test"].endswith(".schema.json"):
+                return contracts.schema(case, root)
         if (
             sys.platform == "darwin"
             and (native or case.get("_compile"))
@@ -412,7 +427,22 @@ def verify_step(case, files):
             "failed": counts.get("failed", 0),
             "tail": diagnostics(out),
         }
-        if p.returncode == 1 and case.get("examples") and case.get("members"):
+        if (
+            not node
+            and not counts.get("passed")
+            and "ModuleNotFoundError" in out
+            and p.returncode in (2, 4)
+            and not case.get("_make")
+        ):
+            if not case.get("_import_roots"):
+                roots = recovery_paths(case, root, out)
+                if roots:
+                    retry = verify_step(dict(initial_case, _import_roots=roots), files)
+                    retry["environment_retry"] = True
+                    return retry
+            result["environment_missing"] = True
+        if p.returncode == 1 and case.get("examples"):
+            result["hint"] = example_hint(case, p.stdout)
             path = failed_example_path(case, p.stdout, result["failed"])
             if path:
                 result["failed_example_path"] = path
@@ -481,7 +511,16 @@ def make_patch(original, candidate):
 
 def failure_hint(result):
     """Classify local diagnostics without forwarding test source, arguments or values."""
+    if result.get("environment_missing"):
+        return "Missing local dependency in frozen snapshot."
+    if result.get("hint"):
+        return result["hint"]
     tail = result.get("tail", "")
+    if re.fullmatch(
+        r"Case #\d+ main (?:failed|expected \d+ bytes, actual \d+ bytes \((?:different|whitespace)\))",
+        tail,
+    ):
+        return tail
     for error, hint in (
         ("ModuleNotFoundError", "Check imports against available modules."),
         ("ImportError", "Check exported names and circular imports."),
@@ -630,6 +669,8 @@ def run(case, model, root=None, revision=None):
         if case.get("matched_tests")
         or case.get("examples")
         or case.get("local_imports")
+        else (failure_hint(red) if red.get("code") else "")
+        if case["test"].endswith(".py")
         else red.get("tail", "")
     )
     total = 0
@@ -788,6 +829,13 @@ def run(case, model, root=None, revision=None):
             else:
                 parsed = []
                 errors = syntax_errors(changed, parsed)
+                if not errors:
+                    selected = {
+                        name: (snapshot / name).read_bytes()
+                        for name in case["context"]
+                        if name.endswith((".md", ".json"))
+                    }
+                    errors = reference_errors(changed, {**selected, **candidate})
                 row["syntax"] = dict(
                     checked=len(parsed), changed=len(changed), errors=errors
                 )
@@ -799,6 +847,9 @@ def run(case, model, root=None, revision=None):
                     case, original, candidate, row, regression_base
                 ):
                     title, failed = problem
+                    if failed.get("environment_missing"):
+                        stop = "verification dependency unavailable"
+                        break
                     if failed["code"] not in (1, 2) or (
                         failed["code"] == 2
                         and not any(
@@ -891,6 +942,9 @@ def run(case, model, root=None, revision=None):
                         dashboard.event(root, "verify")
                     result = verify(case, candidate)
                     row["test"] = result
+                    if result.get("environment_missing"):
+                        stop = "verification dependency unavailable"
+                        break
                     if (
                         target is None
                         and result["passed"] + result["failed"] > 0
@@ -910,6 +964,8 @@ def run(case, model, root=None, revision=None):
                         if case.get("matched_tests")
                         or case.get("examples")
                         or case.get("local_imports")
+                        else failure_hint(result)
+                        if case["test"].endswith(".py")
                         else result["tail"]
                     )
                     if result["code"] == 2 and result["tail"].startswith(
@@ -940,6 +996,30 @@ def run(case, model, root=None, revision=None):
                     elif row.get("swarm") and result.get("failed_example_path"):
                         retry_file = result["failed_example_path"]
                         feedback = f"Failing example target: {retry_file}. {feedback}"
+            if (
+                history[:-1]
+                and feedback
+                and history[-2]
+                .get("feedback", "")
+                .split(" Previous candidate modified ")[0]
+                == feedback[:660]
+            ):
+                feedback = (
+                    "Same failure after the previous attempt. Recheck assumptions and avoid repeating that change. "
+                    + feedback
+                )
+            if diff and row.get("reason") == "completed":
+                touched = [
+                    p
+                    for p in editable
+                    if p in candidate and original.get(p) != candidate[p]
+                ]
+                if touched:
+                    feedback += (
+                        " Previous candidate modified "
+                        + ", ".join(touched[:4])[:130]
+                        + ". Inspect those changes before retrying."
+                    )
             row["feedback"] = feedback[:660]
         elif row["reason"] == "max-tokens":
             if (

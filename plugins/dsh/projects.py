@@ -182,6 +182,16 @@ def companion_tests(directory, files, excluded, remaining):
                 for ext in ((".c",) if path.suffix == ".c" else (".cpp", ".cc", ".cxx"))
                 for name in (f"test_{path.stem}{ext}", f"{path.stem}_test{ext}")
             ]
+        elif path.suffix == ".sh" and not (
+            path.stem.startswith("test_") or path.stem.endswith("_test")
+        ):
+            names = [f"test_{path.stem}.sh", f"{path.stem}_test.sh"]
+        elif (
+            path.suffix == ".json"
+            and len(files) == 1
+            and not path.stem.endswith(".schema")
+        ):
+            names = [f"{path.stem}.schema.json"]
         elif path.suffix == ".java" and not path.stem.endswith("Test"):
             names = [f"{path.stem}Test.java"]
         else:
@@ -277,13 +287,31 @@ def prepare(raw):
         raise ValueError("Select distinct files and keep the test separate")
     if test and (
         Path(test).suffix
-        not in {".py", ".js", ".mjs", ".cjs", ".c", ".cpp", ".cc", ".cxx", ".java"}
+        not in {
+            ".py",
+            ".js",
+            ".mjs",
+            ".cjs",
+            ".c",
+            ".cpp",
+            ".cc",
+            ".cxx",
+            ".java",
+            ".sh",
+            ".json",
+        }
         or (select and not test.endswith(".py"))
     ):
         raise ValueError(
             "Use a pytest module or Node test file, or a Java or C test, "
             "and reserve select for pytest"
         )
+    if test.endswith(".json") and (
+        not test.endswith(".schema.json")
+        or len(files + create) != 1
+        or not (files + create)[0].endswith(".json")
+    ):
+        raise ValueError("Use a .schema.json test with one JSON target")
     for name in paths:
         check_path(name)
         if any(str(p) in paths for p in Path(name).parents):
@@ -327,7 +355,9 @@ def prepare(raw):
         and len(paths) < 40
     ):
         matches = companion_tests(directory, files + create, set(paths), remaining)
-        if matches:
+        if matches and not (
+            case.get("examples") and any(n.endswith(".sh") for n in matches)
+        ):
             contents.update(matches)
             case["matched_tests"] = list(matches)
             case["test"] = case["matched_tests"][0]

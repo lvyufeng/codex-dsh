@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+from diagnosis import mismatch
 from portable import CPP, HEADERS
 
 IMAGE = Path.home() / ".config/codex-dsh/java-image"
@@ -107,7 +108,13 @@ def verify_native(case, root, sandbox, compile_only=False):
         compiler = ["javac", "-proc:none", "-encoding", "UTF-8", "-d", "/tmp", *files]
         main = java_class(root, target) if not compile_only else ""
     else:
-        includes = sorted({"/src/" + str(Path(n).parent) for n in names})
+        includes = sorted(
+            {
+                "/src/" + str(Path(n).parent)
+                for n in names + case["support"] + case.get("context", [])
+                if n in names or n.endswith(HEADERS)
+            }
+        )
         compiler = (
             ["g++", "-std=c++17", "-x", "c++"] if cpp else ["gcc", "-std=c11"]
         ) + ["-I/src", "-I/src/include", *["-I" + p for p in includes], *files]
@@ -161,7 +168,9 @@ def verify_native(case, root, sandbox, compile_only=False):
                 1,
                 "Native test failed"
                 if not item
-                else "Stdout mismatch or program failed",
+                else mismatch(passed, item[3].encode(), p.stdout)
+                if p.returncode == 0
+                else f"Case #{passed + 1} main failed",
                 passed,
                 len(examples) - passed if item else 1,
             )

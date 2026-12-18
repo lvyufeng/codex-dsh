@@ -105,7 +105,7 @@ async def dsh_submit(
     examples: list[list] | None = None,
     skip_verification: bool = False,
 ) -> str:
-    """Default auto verifies. Use create for new files, inspect with files. test=existing relative path. Supply independent examples=[[file,func,args,expected]] or C/C++/Java main stdin cases. Text can generate short commands. Wait by default."""
+    """Default auto verifies. Use create for new files, inspect with files. test=existing relative path. Supply independent examples=[[file,func,args,expected]] or C/C++/Java/Bash main stdin cases. Frozen test may be a Bash harness or a local .schema.json for one JSON file. Text can generate short commands. Wait by default."""
     if skip_verification and mode != "patch":
         raise ValueError("Explicit skip requires patch mode")
     if mode == "patch" and not skip_verification:
@@ -168,7 +168,19 @@ def prepare_request(
         files, context = context, None
     if test and (
         not test.endswith(
-            (".py", ".mjs", ".cjs", ".js", ".c", ".cpp", ".cc", ".cxx", ".java")
+            (
+                ".py",
+                ".mjs",
+                ".cjs",
+                ".js",
+                ".c",
+                ".cpp",
+                ".cc",
+                ".cxx",
+                ".java",
+                ".sh",
+                ".json",
+            )
         )
         or test.startswith(
             (

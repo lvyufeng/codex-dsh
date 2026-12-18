@@ -75,6 +75,16 @@ def brief(root):
         packet["tests"] = f"{result['passed']}/{report['expected'] or '?'}"
     if report.get("examples"):
         packet["examples"] = report["examples"]
+    if any(
+        check.get("environment_retry")
+        for check in [
+            before or {},
+            result or {},
+            last.get("regression") or {},
+            last.get("self_tests") or {},
+        ]
+    ):
+        packet["environment_retry"] = True
     if "compile" in last:
         packet["compile"] = {0: "PASS", 2: "FAIL"}.get(last["compile"], "unavailable")
     if last.get("regression"):
@@ -129,7 +139,7 @@ def brief(root):
             packet["previous_candidate"] = "candidate.patch"
         packet["failure"] = (
             clean(last.get("feedback", ""), 190)
-            if last.get("feedback") and not result
+            if last.get("feedback") and (not result or report.get("examples"))
             else evidence(result or before)
         )
     return packet
