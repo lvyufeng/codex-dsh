@@ -86,6 +86,8 @@ def member(
             + question
         )
     session = previous[-1]["session"] if previous else None
+    if previous and previous[-1].get("model", model) != model:
+        session = None
     if not previous and (child / "resume.json").exists():
         session = json.loads((child / "resume.json").read_text())
         prompt = (
@@ -101,6 +103,10 @@ def member(
         allow=allow and not any(a.get("continued") for a in previous),
         validate=lambda: changes(work, inputs, [] if question else owned),
     )
+    if previous and (
+        previous[-1].get("model_switched") or previous[-1].get("model", model) != model
+    ):
+        row["model_switched"] = True
     edits = {}
     if not row["code"] and row["reason"] == "completed":
         try:
@@ -175,7 +181,18 @@ def execute(
             return member(
                 root / "team" / str(i),
                 members[i - 1],
-                members[i - 1].get("model", model),
+                (
+                    "minimax-m4"
+                    if saved_rows
+                    and saved_rows[-1].get("retry_strategy") == "m4"
+                    and (members[i - 1]["files"] or members[i - 1]["create"])
+                    else members[i - 1].get(
+                        "model",
+                        saved_rows[0]["model"]
+                        if saved_rows and blind_review and i == review_index
+                        else model,
+                    )
+                ),
                 prompt,
                 data,
                 worker,

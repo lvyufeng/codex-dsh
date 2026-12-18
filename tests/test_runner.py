@@ -85,7 +85,11 @@ def test_retry_limit(runner):
 
 
 def test_stuck(runner):
-    assert len(runner(["edit"] * 2, [3, 1, 1], "escalate")) == 2
+    assert runner(["edit"] * 3, [3, 1, 1, 1], "escalate") == [
+        (run.MODELS[0], None),
+        (run.MODELS[0], "abc"),
+        (run.MODELS[1], None),
+    ]
 
 
 def test_fallback(runner):

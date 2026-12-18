@@ -24,7 +24,7 @@ if os.environ.get("DSH_POOL_FDS"):
 def request(root, req):
     channel = channels.get()
     try:
-        channel.settimeout(req["timeout"] + 15)
+        channel.settimeout(req["timeout"] + req.get("queue_timeout", 600) + 15)
         channel.sendall((json.dumps([str(root), req]) + "\n").encode())
         with channel.makefile("rb") as f:
             return json.loads(f.readline(65536))

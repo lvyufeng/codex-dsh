@@ -167,10 +167,21 @@ def companion_tests(directory, files, excluded, remaining):
                 for kind in ("test", "spec")
                 for ext in (".js", ".mjs", ".cjs")
             ]
-        elif path.suffix == ".c" and not (
-            path.stem.startswith("test_") or path.stem.endswith("_test")
-        ):
-            names = [f"test_{path.stem}.c", f"{path.stem}_test.c"]
+        elif path.suffix in (
+            ".c",
+            ".cpp",
+            ".cc",
+            ".cxx",
+            ".hpp",
+            ".h",
+            ".hh",
+            ".hxx",
+        ) and not (path.stem.startswith("test_") or path.stem.endswith("_test")):
+            names = [
+                name
+                for ext in ((".c",) if path.suffix == ".c" else (".cpp", ".cc", ".cxx"))
+                for name in (f"test_{path.stem}{ext}", f"{path.stem}_test{ext}")
+            ]
         elif path.suffix == ".java" and not path.stem.endswith("Test"):
             names = [f"{path.stem}Test.java"]
         else:
@@ -216,7 +227,9 @@ def companion_tests(directory, files, excluded, remaining):
         if len(chosen) + len(excluded) >= 40 or len(chosen) >= 6:
             break
     runtimes = {_runtime(name) for name in chosen}
-    if len(runtimes) > 1 or (runtimes & {".java", ".c"} and len(chosen) != 1):
+    if len(runtimes) > 1 or (
+        runtimes & {".java", ".cpp", ".cc", ".cxx", ".c"} and len(chosen) != 1
+    ):
         return {}
     return chosen
 
@@ -244,6 +257,7 @@ def prepare(raw):
         if test or case.get("examples") is not None or case.get("build_target"):
             raise ValueError("Patch-only mode cannot request executable verification")
         case["patch_only"] = True
+        case["explicit_skip"] = True
         mode = "edit"
     if mode == "auto":
         mode = "repair" if test and not create else "edit"
@@ -262,7 +276,8 @@ def prepare(raw):
     if len(paths) > 40 or len(set(paths)) != len(paths) or len(select) > 512:
         raise ValueError("Select distinct files and keep the test separate")
     if test and (
-        Path(test).suffix not in {".py", ".js", ".mjs", ".cjs", ".c", ".java"}
+        Path(test).suffix
+        not in {".py", ".js", ".mjs", ".cjs", ".c", ".cpp", ".cc", ".cxx", ".java"}
         or (select and not test.endswith(".py"))
     ):
         raise ValueError(
@@ -275,7 +290,7 @@ def prepare(raw):
             raise ValueError("Overlapping paths")
     if (
         test
-        and Path(test).suffix in {".c", ".java"}
+        and Path(test).suffix in {".c", ".cpp", ".cc", ".cxx", ".java"}
         and not any(Path(n).suffix == Path(test).suffix for n in files + create)
     ):
         raise ValueError(
@@ -317,6 +332,33 @@ def prepare(raw):
             case["matched_tests"] = list(matches)
             case["test"] = case["matched_tests"][0]
             case["support"] = case["matched_tests"][1:]
+    if (
+        case["isolation"] == "snapshot"
+        and case["base"] == case["oracle"] == "WORKTREE"
+        and mode in {"edit", "repair"}
+        and not case.get("patch_only")
+        and (
+            case["test"].endswith(".py")
+            or (case.get("examples") and any(n.endswith(".py") for n in files + create))
+            or any(
+                n.endswith(".py")
+                and (Path(n).name.startswith("test_") or n.endswith("_test.py"))
+                for n in files + create
+            )
+        )
+    ):
+        from local_imports import dependencies
+
+        extra = dependencies(
+            directory,
+            contents,
+            set(paths) | set(contents),
+            LIMIT - sum(map(len, contents.values())),
+        )
+        if extra:
+            case["support"] = [*case["support"], *extra]
+            case["local_imports"] = list(extra)
+            contents.update(extra)
     if case["isolation"] == "project":
         contents = expand(case, directory, contents)
     validate_examples(case, contents)

@@ -6,7 +6,8 @@ from assignments import validate_members
 from recovery import finish_turn, rounds
 
 
-def test_only_truncated_member_resumes(tmp_path):
+@pytest.mark.parametrize("timeout", [True, False])
+def test_only_interrupted_member_resumes(tmp_path, timeout):
     (tmp_path / "work").mkdir()
     members = validate_members(
         [dict(task="write", create=["x.py"]), dict(task="independent")]
@@ -19,6 +20,18 @@ def test_only_truncated_member_resumes(tmp_path):
             path = child / "work/x.py"
             if session is None:
                 path.write_text("x=")
+                if timeout:
+                    return dict(
+                        code=124,
+                        reason="timeout",
+                        session="abc",
+                        cleanup=True,
+                        timeout_kind="idle",
+                        safe_resume=True,
+                        backend="acp",
+                        model=model,
+                        effort="max",
+                    )
                 return dict(code=1, reason="max-tokens", session="abc", cleanup=True)
             assert path.read_text() == "x=" and session == "abc"
             path.write_text("x=1")
@@ -91,3 +104,62 @@ def test_provider_diagnostics_use_only_safe_categories():
     ):
         result = rpc_failure("session/prompt", dict(message=text))
         assert text not in result and label in result
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"safe_resume": False},
+        {"effort": "medium"},
+        {"backend": "direct"},
+        {"session": None},
+        {"cleanup": False},
+        {"timeout_kind": "queue"},
+        {"model": "other"},
+        {"reason": "cancelled"},
+        {"reason": "pool-disconnected"},
+    ],
+)
+def test_uncertain_timeout_stops(tmp_path, change):
+    row = dict(
+        backend="acp",
+        reason="timeout",
+        code=124,
+        model="m",
+        session="s",
+        timeout_kind="hard",
+        cleanup=True,
+        safe_resume=True,
+        effort="max",
+    )
+    calls = []
+
+    def worker(*args):
+        calls.append(1)
+        return {**row, **change}
+
+    finish_turn(tmp_path, "m", "task", None, worker, allow=True)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("kind", ["idle", "hard"])
+def test_timeout_continues_once(tmp_path, kind):
+    row = dict(
+        backend="acp",
+        reason="timeout",
+        code=124,
+        model="m",
+        session="s",
+        timeout_kind=kind,
+        cleanup=True,
+        safe_resume=True,
+        effort="max",
+    )
+    calls = []
+
+    def worker(root, model, prompt, session):
+        calls.append(session)
+        return row.copy()
+
+    result = finish_turn(tmp_path, "m", "task", None, worker, allow=True)
+    assert calls == [None, "s"] and result["code"] and rounds([result]) == 2

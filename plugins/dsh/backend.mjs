@@ -18,7 +18,11 @@ const { model, session, task, limit, timeout, cli, patch, textOnly } = request;
 const controller = new AbortController();
 const stop = (why) => controller.abort(why);
 const cancelled = () => existsSync(join(root, "cancel"));
-const timer = setInterval(() => { if (cancelled()) stop("cancelled"); }, 200);
+let active = performance.now();
+const timer = setInterval(() => {
+  if (cancelled()) stop("cancelled");
+  else if (performance.now() - active >= request.idle_timeout * 1000) stop("timeout");
+}, 200);
 timer.unref();
 process.once("SIGTERM", () => stop("cancelled"));
 let steps = 0, missing = 0, tokens = 0;
@@ -26,6 +30,7 @@ const permission = textOnly ? "read-only" : "workspace-write";
 const onEvent = (event) => {
   if (event.type !== "status" || event.phase !== "step_end") return;
   steps++;
+  active = performance.now();
   const n = event.usage?.totalTokens;
   if (Number.isSafeInteger(n) && n > 0) tokens += n;
   else missing++;
@@ -45,7 +50,7 @@ const ok = result.ok && reason === "completed" && result.sessionObserved &&
   (!session || session === result.sessionId);
 const row = {
   model, backend: "dsh-headless-mcp", steps, missing,
-  code: ok ? 0 : result.timedOut ? 124 : result.exitCode || 1,
+  code: ok ? 0 : result.timedOut || reason === "timeout" ? 124 : result.exitCode || 1,
   reason: result.ok && !ok && reason === "completed" ? "session-mismatch" : reason || "incomplete",
   seconds: result.wallSeconds, usage: result.usage, session: result.sessionId,
   summary: result.text.slice(0, 400), cleanup: result.cleanupConfirmed, runId: result.runId,
@@ -53,7 +58,7 @@ const row = {
 process.env.DSH_HEADLESS_LEDGER = join(root, "ledger.jsonl");
 delete process.env.DSH_HEADLESS_LOG_TASKS;
 recordAndAppend({
-  client: { name: "codex-dsh", version: "0.11.0" },
+  client: { name: "codex-dsh", version: "0.11.4" },
   tool: "dsh_execute", task, cwd: process.cwd(), permission,
   result: { ...result, ok, reason: row.reason }, extra: { model, steps, missing },
 });

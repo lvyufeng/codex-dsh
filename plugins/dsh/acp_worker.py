@@ -83,6 +83,11 @@ class Client:
                 continue
             update = event["update"]
             kind = update["sessionUpdate"]
+            if kind in ("tool_call", "tool_call_update") or (
+                kind in ("agent_message_chunk", "agent_thought_chunk")
+                and update.get("content", {}).get("text")
+            ):
+                self.activity = time.monotonic()
             if kind == "config_option_update":
                 for option in update.get("configOptions", []):
                     if (
@@ -153,11 +158,13 @@ class Client:
             if check_options(result) != EFFORT:
                 raise ProtocolError("max-not-applied")
         self.effort = EFFORT
+        self.in_prompt = True
         reply = await self.call(
             "session/prompt",
             sessionId=self.session,
             prompt=[{"type": "text", "text": req["task"]}],
         )
+        self.in_prompt = False
         reason = reply["stopReason"]
         await self.call("session/close", sessionId=self.session)
         return {"end_turn": "completed", "max_tokens": "max-tokens"}.get(reason, reason)
@@ -202,14 +209,24 @@ async def close(client):
 
 async def turn(client, root, req, started):
     client.root = root
+    client.activity = started
+    client.in_prompt = False
+    client.session = client.effort = None
+    kind = None
+    resumable = False
     task = asyncio.create_task(client.prompt(req))
     reason = "acp-error"
     try:
         while not task.done():
-            if (root / "cancel").exists() or time.monotonic() - started >= req[
-                "timeout"
-            ]:
-                reason = "cancelled" if (root / "cancel").exists() else "timeout"
+            now = time.monotonic()
+            remaining = started + req["timeout"] - now
+            idle = client.activity + req.get("idle_timeout", 600) - now
+            cancelled = (root / "cancel").exists()
+            if cancelled or min(remaining, idle) <= 0:
+                reason = "cancelled" if cancelled else "timeout"
+                if not cancelled:
+                    kind = "hard" if remaining <= 0 else "idle"
+                active = client.in_prompt
                 if client.session:
                     await asyncio.wait_for(
                         client.send(
@@ -219,8 +236,18 @@ async def turn(client, root, req, started):
                         timeout=1,
                     )
                     await asyncio.wait([task], timeout=2)
+                    resumable = bool(
+                        kind
+                        and active
+                        and client.effort == EFFORT
+                        and "resume" in (client.caps or {})
+                        and task.done()
+                        and not task.cancelled()
+                        and task.exception() is None
+                        and task.result() in ("cancelled", "canceled")
+                    )
                 break
-            await asyncio.wait([task], timeout=0.2)
+            await asyncio.wait([task], timeout=min(0.2, remaining, idle))
         else:
             reason = task.result()
     except ProtocolError as exc:
@@ -247,6 +274,7 @@ async def turn(client, root, req, started):
         cleanup=True,
         resumed=bool(req["session"]),
         effort=client.effort,
+        **({"timeout_kind": kind, "safe_resume": resumable} if kind else {}),
     )
 
 
@@ -289,17 +317,22 @@ class Pool:
         await asyncio.gather(*self.retiring, return_exceptions=True)
 
     async def dispatch(self, root, req):
-        started = time.monotonic()
+        queued = time.monotonic()
         while True:
             if (root / "cancel").exists():
                 return stopped(req, "cancelled")
-            if time.monotonic() - started >= req["timeout"]:
-                return stopped(req, "timeout")
+            left = queued + req.get("queue_timeout", 600) - time.monotonic()
+            if left <= 0:
+                return dict(
+                    stopped(req, "queue-timeout"),
+                    queue_seconds=round(time.monotonic() - queued, 2),
+                )
             try:
-                await asyncio.wait_for(self.capacity.acquire(), timeout=0.2)
+                await asyncio.wait_for(self.capacity.acquire(), timeout=min(left, 0.2))
                 break
             except asyncio.TimeoutError:
                 continue
+        started = time.monotonic()
         self.active += 1
         client = None
         row = None
@@ -329,10 +362,17 @@ class Pool:
                     oldest = next(iter(self.idle))
                     self.idle.pop(oldest)[1].cancel()
                     await close(oldest)
-                client = await connect(root, req)
+                try:
+                    client = await asyncio.wait_for(
+                        connect(root, req),
+                        min(req["timeout"], req.get("idle_timeout", 600)),
+                    )
+                except asyncio.TimeoutError:
+                    return dict(stopped(req, "timeout"), timeout_kind="connect")
             if (root / "cancel").exists():
                 return stopped(req, "cancelled")
             row = await turn(client, root, req, started)
+            row["queue_seconds"] = round(started - queued, 2)
             row["pool_hit"] = reused
             if (
                 self.ttl
@@ -348,13 +388,10 @@ class Pool:
         finally:
             self.active -= 1
             try:
-                if (
-                    client is not None
-                    and not await close(client)
-                    and row
-                    and not row["code"]
-                ):
-                    row.update(code=1, reason="acp-cleanup", cleanup=False)
+                if client is not None and not await close(client) and row:
+                    row.update(cleanup=False, safe_resume=False)
+                    if not row["code"]:
+                        row.update(code=1, reason="acp-cleanup")
             finally:
                 self.capacity.release()
 

@@ -24,11 +24,22 @@ VERSION_010 = VERSION_090.replace(
 )
 
 
-POLICY = VERSION_010.replace(
+VERSION_011 = VERSION_010.replace(
     '只读加 mode:"inspect"', '只读加 mode:"inspect" 且 files 必须非空，纯文本只传 task'
 ).replace(
     "优先传已有回归 test，无测试的 Python 函数传 examples=[[文件,函数名,参数数组,期望值]] 验收边界",
     'test 仅填已有测试相对路径，禁填命令或占位符，inspect 省略 test。无现成测试按需求传 examples=[[文件,函数名,参数数组,期望值]]，Java/C 程序用 [文件,"main",[标准输入],准确输出]。失效提示先纠正，状态不明勿重派',
+)
+
+VERSION_0113 = VERSION_011.replace(
+    "状态不明勿重派",
+    "状态不明勿重派。长文档用 create 交付获批的完整文件或章节，勿止于建议。私有数据只在本地填充，让 DSH 用合成样例交付模板或生成器。合并独立读取，复用本地结果，分批写入后统一编译，迭代只回传异常与变更预览，最终验收完整成品",
+)
+
+
+POLICY = (
+    VERSION_0113
+    + "同一目标一次阻塞委派调查、实现、补测试和返工，Swarm 用 review 盲审。优先已有独立测试或行为样例，缺少时让 DSH 在授权范围内补自测。C++ 工程优先 isolation=project 和已知 build_target。不主动用 patch，仅用户明确免验时同时指定 skip_verification=true。勿中途轮询或重复取证。简单终端命令禁止由 Astra 生成，优先复用已核验命令，否则用 dsh_submit({task}) 让 DSH 只返回命令，Astra 审核权限、路径和风险后用授权工具执行。敏感值留本地，禁止直接执行未审查、截断或不完整的输出。"
 )
 
 
@@ -46,10 +57,13 @@ def install(home):
             if line.rstrip() in (OLD_INTRO, VERSION_082.split("\n\n")[0]):
                 lines[i] = updated[0] + "\n"
             elif line.rstrip() in (
+                VERSION_0113.split("\n\n")[1],
                 PREVIOUS,
                 VERSION_080,
                 VERSION_090.split("\n\n")[1],
                 VERSION_010.split("\n\n")[1],
+                VERSION_011.split("\n\n")[1],
+                VERSION_011.split("\n\n")[1].replace(TEAM_GUIDANCE, ""),
                 VERSION_082.split("\n\n")[1],
                 VERSION_082.split("\n\n")[1].replace(TEAM_GUIDANCE, ""),
                 VERSION_082.split("\n\n")[1].replace(

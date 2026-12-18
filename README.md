@@ -12,6 +12,10 @@ The user policy delegates eligible work before broad investigation or editing. T
 
 **Verification in 0.10.0** — Auto and explicit edits search for companion tests. For Python code with no existing tests, supply [independent examples](docs/usage.md#independent-examples-and-patch-supplied-tests). To skip executable checks on a single job, use `mode="patch"`. Patch-supplied tests stay separate from independent checks.
 
+**0.11.3** freezes local Python test dependencies, checks editable tests against their original versions and retries selected collection failures. [Verification details](docs/usage.md#automatic-verification)
+
+**0.11.2** separates ACP queue time from execution and supports bounded same-session recovery after a confirmed timeout. [Timing and recovery](docs/usage.md)
+
 **0.11.0** adds [standalone Java and C checks](docs/usage.md#standalone-java-and-c), structured dispatch diagnostics and separate counters for missing results and long-idle cache misses. Use a relative test filename or omit it. Never send a shell command in `test`.
 
 ## How it works

@@ -50,6 +50,11 @@ FIELDS = (
     "returned_turns",
     "after_tokens",
     "after_requests",
+    "after_uncached",
+    "after_output",
+    "after_cold_uncached",
+    "after_text_turns",
+    "after_text_tokens",
     "lookup_chars",
     "waits",
     "short_waits",
@@ -78,15 +83,18 @@ def operations(e):
     return calls, lookup
 
 
-def measure(lines, since, now, submitted=None):
+def measure(lines, since, now, submitted=None, *, job_modes=None):
     """Use completed turns only for attribution. Count every in-window token delta once."""
     submitted = submitted or {}
+    job_modes = job_modes or {}
     totals = Counter()
     previous = None
     completed = resuming = False
     ended = None
     pending = {}
     observed = set()
+    outstanding = set()
+    decoder = json.JSONDecoder()
     yielded = {}
     turn = None
     for line in lines:
@@ -136,9 +144,10 @@ def measure(lines, since, now, submitted=None):
                 out = int(row["output_tokens"])
                 if not 0 <= cached <= inp or out < 0:
                     continue
+                cold = inp >= 65536 and cached * 10 <= inp
                 if inp >= 65536:
                     totals["long_requests"] += 1
-                    if cached * 10 <= inp:
+                    if cold:
                         totals.update(cold_requests=1, cold_uncached=inp - cached)
                         if resumed:
                             if ended is not None and t - ended >= 3600:
@@ -153,6 +162,10 @@ def measure(lines, since, now, submitted=None):
                 )
                 if turn is not None:
                     turn.update(tokens=inp - cached + out, requests=1)
+                    if turn["returned"]:
+                        turn["after_output"] += out
+                        if cold:
+                            turn["after_cold_uncached"] += inp - cached
                 continue
             if not since <= t < now:
                 continue
@@ -160,6 +173,7 @@ def measure(lines, since, now, submitted=None):
                 totals["compactions"] += 1
             if event == "task_started":
                 turn = Counter()
+                outstanding.clear()
                 pending.clear()
                 yielded.clear()
             elif event in ("task_complete", "turn_aborted"):
@@ -174,10 +188,16 @@ def measure(lines, since, now, submitted=None):
                             delegated_turns=1, delegated_tokens=turn["tokens"]
                         )
                         if turn["returned"]:
+                            after = turn["tokens"] - turn["at_return"]
                             totals.update(
                                 returned_turns=1,
-                                after_tokens=turn["tokens"] - turn["at_return"],
+                                after_tokens=after,
                                 after_requests=turn["requests"] - turn["at_request"],
+                                after_uncached=after - turn["after_output"],
+                                after_output=turn["after_output"],
+                                after_cold_uncached=turn["after_cold_uncached"],
+                                after_text_turns=int(turn["text_only"]),
+                                after_text_tokens=after if turn["text_only"] else 0,
                             )
                 turn = None
                 pending.clear()
@@ -236,7 +256,32 @@ def measure(lines, since, now, submitted=None):
                         else:
                             totals["missing_results"] += 1
                     continue
-                hits = {j for j in JOBS.findall(output) if j in submitted}
+                states = {}
+                for match in re.finditer(r'\{\s*"', output):
+                    try:
+                        obj, _ = decoder.raw_decode(output, match.start())
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(obj.get("result"), str):
+                        try:
+                            decoded = json.loads(obj["result"])
+                        except (ValueError, RecursionError):
+                            continue
+                        for item in decoded if isinstance(decoded, list) else [decoded]:
+                            if (
+                                isinstance(item, dict)
+                                and isinstance(item.get("id"), str)
+                                and item["id"] in submitted
+                                and isinstance(item.get("status"), str)
+                            ):
+                                states[item["id"]] = item["status"]
+                    if (
+                        isinstance(obj.get("id"), str)
+                        and obj["id"] in submitted
+                        and isinstance(obj.get("status"), str)
+                    ):
+                        states[obj["id"]] = obj["status"]
+                hits = set(states)
                 linked = {
                     j
                     for j in hits - observed
@@ -254,19 +299,32 @@ def measure(lines, since, now, submitted=None):
                             turn["returned"] = 0
                     if turn is not None:
                         turn["dispatch"] = 1
-                if (
-                    turn is not None
-                    and turn["dispatch"]
-                    and (linked or ((support or dispatch) and hits & observed))
-                    and not re.search(r"\brunning\b|\bstalled\b", output)
-                    and re.search(
-                        r"\b(completed|review|unverified|blocked|cancelled|failed|escalate)\b",
-                        output,
-                    )
-                ):
+                if turn is not None and turn["dispatch"]:
+                    outstanding.update(linked)
+                    if dispatch:
+                        outstanding.update(hits & observed)
+                    finished = {
+                        j
+                        for j in outstanding & hits
+                        if states[j]
+                        in (
+                            "completed",
+                            "review",
+                            "unverified",
+                            "blocked",
+                            "cancelled",
+                            "failed",
+                            "escalate",
+                        )
+                    }
+                    outstanding.difference_update(finished)
+                    if outstanding or not finished:
+                        continue
                     turn["returned"] = 1
                     turn["at_return"] = turn["tokens"]
                     turn["at_request"] = turn["requests"]
+                    turn["after_output"] = turn["after_cold_uncached"] = 0
+                    turn["text_only"] = all(job_modes.get(j) == "text" for j in hits)
         except (ValueError, KeyError, TypeError, OverflowError, AttributeError):
             continue
     if totals["requests"]:
@@ -287,7 +345,7 @@ def summary(rows):
     return {**{k: totals[k] for k in FIELDS}, "breakdown": sessions}
 
 
-def snapshot(home, now=None, *, submitted=None, observer=""):
+def snapshot(home, now=None, *, submitted=None, observer="", job_modes=None):
     """Measure the most recent hour of primary Astra rollouts. Bounded reads."""
     home = Path(home).resolve()
     now = int(time.time() if now is None else now)
@@ -345,7 +403,7 @@ def snapshot(home, now=None, *, submitted=None, observer=""):
                     except (ValueError, KeyError, TypeError, AttributeError):
                         partial = True
                     f.seek(first)
-                totals = measure(f, now - WINDOW, now, submitted)
+                totals = measure(f, now - WINDOW, now, submitted, job_modes=job_modes)
             frames.append(totals)
             if not ident or hashlib.sha256(ident.encode()).hexdigest() != observer:
                 others.append(totals)

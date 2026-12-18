@@ -43,6 +43,10 @@ Automatic verification supports pytest, Node's built-in test runner and standalo
 
 ### Automatic verification
 
+For Python checks on WORKTREE snapshots, the verifier follows static imports from selected files, including companion tests. It looks in the workspace root, src and the importing file's directory, with a 200-probe ceiling and the existing snapshot size and file limits. Discovered modules stay outside the worker directory. Ambiguous locations, symlinks and unsupported paths are skipped. Use explicit support for dynamic imports or isolation=project for larger trees. No dependencies are downloaded.
+
+When Python tests are editable, the verifier runs the original suite against the candidate in a separate sandbox before accepting changed tests. Original regressions and patch-supplied checks are reported separately. Neither alone earns independent review status. For new code supply independent examples based on the requirements, even when delegating test creation. Selected import and interface errors during test collection can trigger same-session repairs with a fixed error category and no raw traceback. Repeated diagnostics and the existing round cap still stop retries.
+
 For auto and explicit edit jobs on working files without a supplied test or Make target, the plugin looks for up to six unambiguous companion tests. Examples include `tests/test_money.py` for `money.py` and `price.test.js` for `price.js`. Discovery uses a fixed set of sibling and test directories. Ambiguous filenames, links, mixed test runtimes and files outside the selection budget are skipped. A discovered check can start green. When a new module prevents test collection before creation, auto mode reruns the frozen tests on the candidate. A result such as `?->3/3` means the baseline was unavailable. Explicit repair mode still requires a reproduced failure. The response identifies the matched tests. The local runner keeps these files out of the worker directory and sends counts instead of raw companion-test failures. A passing companion suite covers only the tests named in the result.
 
 If no test is matched, unmetered ACP auto jobs with one to three stage-one writers and no reviewer add an independent blind reviewer. Explicit review criteria remain preferable. A reviewer PASS alone leaves the job unverified. Use an explicit test for repairs. In 0.10.0, `mode="edit"` also discovers tests. To skip executable tests and automatic review on dsh_submit, use `mode="patch"`. Static checks still run. Never use automatic verification with untrusted code.
@@ -60,11 +64,31 @@ When the task specifies the expected behavior of a synchronous Python function, 
 }
 ```
 
-The runner materializes examples only inside the isolated verifier, alongside any selected Python tests. Tests use JSON serialization with sorted keys for exact comparison. Use edit mode for an explicit Python test with examples. Examples are limited to 8,192 serialized characters and cannot be combined with a test selector or Make target. Repairs continue to require a reproduced failure. Failed example checks return counts to the worker without exposing private cases. Never infer expected values from a candidate.
+The runner materializes examples only inside the isolated verifier, alongside any selected Python tests. Tests use JSON serialization with sorted keys for exact comparison. Use edit mode for an explicit Python test with examples. Examples are limited to 8,192 serialized characters and cannot be combined with a test selector or Make target. Repairs continue to require a reproduced failure. Failed example checks return counts without exposing private cases. When every failure maps to one Python file, the swarm retries its owner and dependents, including the blind reviewer. The complete suite runs again. Never infer expected values from a candidate.
 
 Discovery checks exact filenames including mirrored `src` paths, `test/`, `tests/unit/` and JS test extensions. For Python auto checks, the verifier adds the snapshot's src and selected module directories to its import path. It does not read missing dependencies from the live workspace.
 
 When no independent check is available, up to six changed pytest or Node test files of one runtime can run inside the verifier. A passing result appears as `self_tests` with status `unverified`. It cannot establish independent acceptance. Markdown edits receive a static check for unclosed top-level fenced blocks. Review prose and links separately.
+
+### Long documents and repeated transforms
+
+Text requests return short advice. For approved material, use `create` to deliver complete sections. For restricted material, keep every private input local. Ask for a generator using synthetic examples, review the complete diff and validate the generator before running it locally.
+
+A sample `dsh_submit` request uses only synthetic inputs.
+
+```json
+{
+  "task": "Create report_sections.py. sections(rows) returns Markdown for [name, count] rows. Use a level-two heading for each name, a blank line and a Count line ending in a newline. Separate sections with an extra newline. Preserve order and repeated names. Empty input returns an empty string.",
+  "workspace": "/absolute/path/to/report",
+  "create": ["report_sections.py"],
+  "examples": [
+    ["report_sections.py", "sections", [[]], ""],
+    ["report_sections.py", "sections", [[["A", 0], ["A", 7]]], "## A\n\nCount: 0\n\n## A\n\nCount: 7\n"]
+  ]
+}
+```
+
+Batch independent reads, retain the results locally and render groups of edits together. During iteration surface diagnostics and changed previews. Check the complete final content and layout independently. The generator checks alone cannot establish final accuracy.
 
 ### Standalone Java and C
 
@@ -128,7 +152,7 @@ The panel sums uncached input plus output across active main sessions, including
 
 The HTML view displays anonymous session rows sorted by uncached input plus output. To exclude a monitoring thread from the default view, place the lowercase SHA-256 digest of that thread ID alone in the marker file. The all-sessions view remains available. The report stores no raw thread IDs or conversation text. The dashboard refreshes while an opted-in MCP host is active, including periods without new jobs. Counts for the last hour cover primary sessions. Job outcomes are host-wide across the recent 100 jobs and include the monitor.
 
-A complete turn must have both start and completion events within the reporting window. Post-result usage starts at the last matched terminal result in such a turn. It includes consuming the result, verification and any subsequent work. A short wait is a Code Mode wait under ten seconds. These metrics can help identify orchestration overhead. They cannot establish that subsequent work was redundant.
+A complete turn must have both start and completion events within the reporting window. Post-result usage starts at the last matched terminal result in such a turn. It includes consuming the result, verification and any subsequent work. The text-only subtotal covers turns whose last linked result contains only known text jobs. Low-hit input is a subset of uncached input. A short wait is a Code Mode wait under ten seconds. These metrics can help identify orchestration overhead. They cannot establish that subsequent work was redundant.
 
 The panel indicates partial reads when the 64-thread, 32 MiB per file or 128 MiB total scan bounds exclude relevant history. It cannot establish acceptance, a per-task baseline or savings by itself.
 
@@ -190,7 +214,7 @@ Use dsh_batch for one to four independent assignments. Supply items in dsh_submi
 printf '%s' '[{"task":"Summarize the interface","mode":"inspect","files":["api.py"]},{"task":"Improve the examples","files":["README.md"]}]' | codex-dsh batch
 ```
 
-By default dsh_swarm, dsh_batch, dsh_result, dsh_submit and dsh_followup wait locally for up to 1,080 seconds, with a configured MCP timeout of 1,140 seconds. For background execution pass wait_seconds=0 or --wait 0. Collect up to eight IDs with one dsh_result. Keep the original ID on interruption. This is blocking or explicit collection, with no unsolicited turn injection. dsh_followup reuses the original scope and session, including for successful patches. Previous patches are preserved under numbered names. A failed revision leaves the previous candidate.patch intact.
+By default dsh_swarm, dsh_batch, dsh_result, dsh_submit and dsh_followup wait locally for up to 2,460 seconds, with a configured MCP timeout of 2,520 seconds. For background execution pass wait_seconds=0 or --wait 0. Collect up to eight IDs with one dsh_result. Keep the original ID on interruption. This is blocking or explicit collection, with no unsolicited turn injection. dsh_followup reuses the original scope and session, including for successful patches. Previous patches are preserved under numbered names. A failed revision leaves the previous candidate.patch intact.
 
 Edits run available Python, JSON, Bash and JavaScript syntax checks locally. Parser failures and failing tests return directly to DSH. An edit can include a test with a green baseline. Repairs still require a failing baseline. An unverified status means no independent test passed. Patches up to 1,000 bytes are returned inline in full. Larger changes return a summary. The default results omit worker usage. Detailed usage remains local. For a large candidate, call `dsh_evidence({job,source:"review"})` and inspect `text`. Pass the returned `next` as `offset` until null. Pages contain up to 12,000 decoded characters, including complete context and line endings. Finish reading before requesting revisions. Only review and unverified candidates are available in this mode. The patch, test and failure sources return short line excerpts. Use match for literal filtering and offset with the returned next value. dsh_cancel requests cancellation of a pending job. Always confirm the terminal status.
 
@@ -198,7 +222,7 @@ Jobs live under ~/.local/state/codex-dsh/jobs/JOB_ID. Review candidate.patch in 
 
 ## Backends and cost controls
 
-Codex uses native MCP. The serve command is the stdio transport entry point. The default auto route prefers DSH ACP v1 when a local ACP profile exists and no DSH budget is set. The MCP host leases an exclusive ACP stdio connection for each turn. A saved session resumes by ID. The client checks the selected provider and model, declines permission prompts and ignores reasoning chunks. CODEX_DSH_BACKEND=acp requires ACP. The [pinned headless adapter](../plugins/dsh/vendor/NOTICE.md) and direct CLI remain available as headless and direct. A resumed job retains its original backend. ACP occupancy does not measure billed tokens. ACP and swarm jobs require an unset or zero DSH budget. An ambiguous execution is never automatically replayed for comparison. A job permits three rounds including retries. Each member turn has a 600-second limit. The request output cap follows the local provider default, reduced by any lower per-model limit or CODEX_DSH_MAX_OUTPUT_TOKENS override. Without a route default it uses 32,768. Explicit truncation can continue in the original session within the three-round limit. Cancellation, timeout and uncertain transport failures stop without replay. No DSH token cap is imposed by default. A positive CODEX_DSH_TOKEN_BUDGET optionally stops work at step boundaries. A step may overshoot. Partial usage indicates incomplete accounting.
+Codex uses native MCP. The serve command is the stdio transport entry point. The default auto route prefers DSH ACP v1 when a local ACP profile exists and no DSH budget is set. The MCP host leases an exclusive ACP stdio connection for each turn. A saved session resumes by ID. The client checks the selected provider and model, declines permission prompts and discards reasoning content. CODEX_DSH_BACKEND=acp requires ACP. The [pinned headless adapter](../plugins/dsh/vendor/NOTICE.md) and direct CLI remain available as headless and direct. A resumed job retains its original backend. ACP occupancy does not measure billed tokens. ACP and swarm jobs require an unset or zero DSH budget. An ambiguous execution is never automatically replayed for comparison. A job permits three rounds including retries. Each member turn has a hard execution limit of 1,800 seconds. ACP pool admission has a separate 600-second limit. Meaningful ACP activity resets the 600-second idle timer. Direct and headless adapters use completed steps as progress. The request output cap follows the local provider default, reduced by any lower per-model limit or CODEX_DSH_MAX_OUTPUT_TOKENS override. Without a route default it uses 32,768. Explicit truncation can continue in the original session within the three-round limit. After a local execution timeout, an eligible ACP worker can continue once on a new connection with its original session, model, Max effort and isolated files. This requires confirmed cleanup and counts toward the same three-round limit. Cancellation, queue expiry and uncertain transport failures stop without replay. No DSH token cap is imposed by default. A positive CODEX_DSH_TOKEN_BUDGET optionally stops work at step boundaries. A step may overshoot. Partial usage indicates incomplete accounting.
 
 The summary and targeted excerpts reduce data returned to the primary chat. They do not measure primary model usage. Run python3 -B plugins/dsh/digest.py for DSH statistics. Compare equal-quality results and include unsuccessful attempts, cache reads and integration work before estimating savings.
 

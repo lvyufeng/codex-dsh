@@ -57,6 +57,9 @@ def brief(root):
     lines = patch.splitlines()
     names = [s[6:] for s in lines if s.startswith("+++ b/")]
     packet = dict(id=root.name, status=status)
+    strategies = [r["retry_strategy"] for r in rows[:-1] if r.get("retry_strategy")]
+    if strategies:
+        packet["rework"] = strategies
     if last.get("swarm"):
         packet["members"] = last["swarm"]
         if last.get("metrics"):
@@ -74,6 +77,11 @@ def brief(root):
         packet["examples"] = report["examples"]
     if "compile" in last:
         packet["compile"] = {0: "PASS", 2: "FAIL"}.get(last["compile"], "unavailable")
+    if last.get("regression"):
+        reg = last["regression"]
+        packet["original_tests"] = dict(
+            passed=reg["passed"], failed=reg["failed"], code=reg["code"]
+        )
     if last.get("self_tests"):
         own = last["self_tests"]
         packet["self_tests"] = {
@@ -81,6 +89,8 @@ def brief(root):
             "failed": own["failed"],
             "code": own["code"],
         }
+    if report.get("frozen_dependencies"):
+        packet["frozen_dependencies"] = report["frozen_dependencies"]
     if report.get("matched_tests"):
         packet["auto_tests"] = clean(", ".join(report["matched_tests"]), 130)
     if report.get("auto_unavailable"):

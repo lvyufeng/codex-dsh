@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+from portable import CPP, HEADERS
 
 IMAGE = Path.home() / ".config/codex-dsh/java-image"
 
@@ -14,7 +15,13 @@ def runtime(ext, root, sandbox):
     """Use only system compilers or the operator's explicitly pinned local JDK."""
     if sys.platform != "linux":
         return None
-    tool = "/usr/bin/gcc" if ext == ".c" else "/usr/bin/javac"
+    tool = (
+        "/usr/bin/gcc"
+        if ext == ".c"
+        else "/usr/bin/javac"
+        if ext == ".java"
+        else "/usr/bin/g++"
+    )
     if Path(tool).is_file() and shutil.which("bwrap"):
         prefix = list(sandbox)
         if ext == ".java":
@@ -86,8 +93,12 @@ def verify_native(case, root, sandbox, compile_only=False):
     if not prefix:
         return result(125, "No isolated compiler available")
     selected = case["files"] + case["create"] + case["support"] + [target]
+    cpp = ext in CPP + HEADERS
+    suffix = (CPP + HEADERS if compile_only else CPP) if cpp else ext
     names = list(
-        dict.fromkeys(n for n in selected if n.endswith(ext) and (root / n).is_file())
+        dict.fromkeys(
+            n for n in selected if n.endswith(suffix) and (root / n).is_file()
+        )
     )
     if not names or (not compile_only and not (root / target).is_file()):
         return result(2, "Missing source before creation")
@@ -97,7 +108,9 @@ def verify_native(case, root, sandbox, compile_only=False):
         main = java_class(root, target) if not compile_only else ""
     else:
         includes = sorted({"/src/" + str(Path(n).parent) for n in names})
-        compiler = ["gcc", "-std=c11", "-I/src", *["-I" + p for p in includes], *files]
+        compiler = (
+            ["g++", "-std=c++17", "-x", "c++"] if cpp else ["gcc", "-std=c11"]
+        ) + ["-I/src", "-I/src/include", *["-I" + p for p in includes], *files]
         compiler += ["-fsyntax-only"] if compile_only else ["-o", "/tmp/check", "-lm"]
         main = ""
     # Command text is constant. All filenames and class names are separate argv entries.
@@ -132,6 +145,8 @@ def verify_native(case, root, sandbox, compile_only=False):
             return result(124, "Native check timeout")
         except OSError:
             return result(125, "Native runtime unavailable")
+        if p.returncode == 81 and b"No such file or directory" in p.stderr:
+            return result(125, "Missing native dependency")
         if p.returncode == 81:
             return result(
                 2, "Compilation failed: " + p.stderr.decode(errors="replace")[:300]

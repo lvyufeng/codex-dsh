@@ -10,6 +10,10 @@
 
 **0.10.0 验证更新**　自动模式和显式编辑都会查找配套测试。无现成测试时可传入 [Python 验收样例](docs/usage.md#independent-examples-and-patch-supplied-tests)。随补丁提交的测试单列为自测。单任务要跳过执行测试时请用 `mode="patch"`。
 
+**0.11.3** 自动冻结 Python 测试的本地依赖，分开运行原版回归与补丁测试，允许针对部分测试收集错误自动返工。[验证细节](docs/usage.md#automatic-verification)
+
+**0.11.2** 分开计算 ACP 排队与执行时间。确认执行超时且清理成功后，可在原会话中继续一次。[超时与恢复](docs/usage.md)
+
 **0.11.0** 支持 [Java 和 C 独立程序验收](docs/usage.md#standalone-java-and-c)，新增派发错误提示、无任务 ID 返回与长时间闲置后的缓存统计。`test` 只填已有测试相对路径，没有就省略。
 
 ## 快速安装

@@ -17,7 +17,9 @@ ADAPTER = Path(__file__).resolve().with_name("backend.mjs")
 BUDGET = int(os.environ.get("CODEX_DSH_TOKEN_BUDGET", "0"))
 if BUDGET < 0:
     raise ValueError("Expected a nonnegative token budget")
-TIMEOUT = 600
+TIMEOUT = 1800
+IDLE_TIMEOUT = 600
+QUEUE_TIMEOUT = 600
 
 
 def select_backend():
@@ -55,6 +57,7 @@ def select_backend():
 def direct(root, req):
     """Compatibility path for a machine without the pinned Node backend."""
     start = time.monotonic()
+    active = start
     cmd = [
         req["cli"],
         "--profile",
@@ -98,7 +101,10 @@ def direct(root, req):
             while True:
                 if (root / "cancel").exists():
                     stopped = "cancelled"
-                elif time.monotonic() - start >= req["timeout"]:
+                elif (
+                    time.monotonic() - start >= req["timeout"]
+                    or time.monotonic() - active >= req["idle_timeout"]
+                ):
                     stopped = "timeout"
                 if stopped:
                     break
@@ -115,6 +121,7 @@ def direct(root, req):
                     except ValueError:
                         continue
                     if e.get("phase") == "step_end":
+                        active = time.monotonic()
                         row["steps"] += 1
                         sample = e.get("usage") or {}
                         row["missing"] += int(not sample.get("totalTokens"))
@@ -182,6 +189,8 @@ def dispatch(root, model, prompt, session, patch):
         patch=patch,
         limit=limit,
         timeout=TIMEOUT,
+        idle_timeout=IDLE_TIMEOUT,
+        queue_timeout=QUEUE_TIMEOUT,
         textOnly=not (root / "task.json").exists(),
     )
     backend = select_backend()
@@ -195,6 +204,12 @@ def dispatch(root, model, prompt, session, patch):
         if backend == "acp" and BUDGET:
             raise ValueError("Cannot resume ACP with a DSH budget")
     (root / "progress.json").unlink(missing_ok=True)
+    # A job can span multiple member turns. Never recreate a removed lock.
+    owner = root.parent.parent if root.parent.name == "team" else root
+    try:
+        os.utime(owner / "pending", follow_symlinks=False)
+    except FileNotFoundError:
+        pass
     if backend == "acp":
         path = Path(patch)
         config = json.loads(path.read_text())

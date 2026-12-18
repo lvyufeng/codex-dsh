@@ -24,7 +24,7 @@ APP = Path(__file__).resolve().with_name("job.py")
 _config = Path.home() / ".config/codex-dsh/worker-python"
 PYTHON = _config.read_text().strip() if _config.is_file() else sys.executable
 
-WAIT = 1080
+WAIT = 2460
 Model = Literal["deepseek-v4.1-flash", "minimax-m4"]
 
 
@@ -103,8 +103,13 @@ async def dsh_submit(
     share_project: bool = False,
     build_target: str = "",
     examples: list[list] | None = None,
+    skip_verification: bool = False,
 ) -> str:
-    """inspect needs files. test=relative test file, never shell. examples=[[file,func,args,expected]]."""
+    """Default auto verifies. Use create for new files, inspect with files. test=existing relative path. Supply independent examples=[[file,func,args,expected]] or C/C++/Java main stdin cases. Text can generate short commands. Wait by default."""
+    if skip_verification and mode != "patch":
+        raise ValueError("Explicit skip requires patch mode")
+    if mode == "patch" and not skip_verification:
+        mode = "edit"
     request = prepare_request(
         task,
         model,
@@ -162,7 +167,9 @@ def prepare_request(
     if mode == "inspect" and not files and context:
         files, context = context, None
     if test and (
-        not test.endswith((".py", ".mjs", ".cjs", ".js", ".c", ".java"))
+        not test.endswith(
+            (".py", ".mjs", ".cjs", ".js", ".c", ".cpp", ".cc", ".cxx", ".java")
+        )
         or test.startswith(
             (
                 "-",
@@ -297,7 +304,7 @@ async def dsh_swarm(
     review_model: Model | None = None,
     examples: list[list] | None = None,
 ) -> str:
-    """One goal, 2–4 {task,files?,create?,name?,after?,model?} members. Disjoint writes. Optional review and team. Waits by default."""
+    """One blocking goal with 2–4 {task,files?,create?,name?,after?,model?} members. Combine investigation, edits and tests. Disjoint writes. Use review for blind review. Project isolation supports Make/CMake."""
     if not isinstance(team, str) or not isinstance(reset_team, bool):
         raise ValueError("Expected a team name and boolean reset_team")
     if reset_team and not team:
@@ -378,7 +385,15 @@ async def dsh_batch(items: list[dict], wait_seconds: int = WAIT) -> str:
     """Run 1–4 independent submissions. Wait and return results together."""
     if not 1 <= len(items) <= 4:
         raise ValueError("Expected one to four tasks")
-    requests = [prepare_request(**item) for item in items]
+    requests = []
+    for raw in items:
+        item = dict(raw)
+        skip = item.pop("skip_verification", False)
+        if type(skip) is not bool or (skip and item.get("mode") != "patch"):
+            raise ValueError("Explicit skip requires patch mode")
+        if item.get("mode") == "patch" and not skip:
+            item["mode"] = "edit"
+        requests.append(prepare_request(**item))
     jobs = []
     for req, contents in requests:
         try:
@@ -419,8 +434,9 @@ async def dsh_result(job: str | list[str], wait_seconds: int = WAIT) -> str:
         if time.monotonic() >= deadline:
             packet = dict(
                 id=job,
-                status="running" if age < WAIT + 60 else "stalled",
+                status="running" if age < dashboard.STALL_SECONDS else "stalled",
                 seconds=int(age),
+                hint="Continue with dsh_result using this ID. Do not resubmit.",
             )
             try:
                 packet["steps"] = json.loads((root / "progress.json").read_text())[
@@ -436,7 +452,7 @@ async def dsh_result(job: str | list[str], wait_seconds: int = WAIT) -> str:
             if data.get("status") == "completed":
                 data = {
                     k: data[k]
-                    for k in ("id", "answer", "status", "metrics")
+                    for k in ("id", "answer", "status", "metrics", "handoff")
                     if data.get(k) or k == "answer"
                 }
             else:

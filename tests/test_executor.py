@@ -99,3 +99,11 @@ def test_unlimited_by_default(worker, tmp_path, monkeypatch):
     monkeypatch.setattr(executor, "BUDGET", 0)
     (tmp_path / "attempts.json").write_text('[{"usage":{"totalTokens":150000}}]')
     assert worker("continue")["code"] == 0
+
+
+def test_idle_expiry_precedes_hard_cap(worker, monkeypatch):
+    monkeypatch.setattr(executor, "TIMEOUT", 8)
+    monkeypatch.setattr(executor, "IDLE_TIMEOUT", 1)
+    row = worker("hang")
+    assert row["reason"] == "timeout" and row["code"] == 124
+    assert row["seconds"] < 7

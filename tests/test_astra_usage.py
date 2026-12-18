@@ -123,6 +123,61 @@ def test_script_lookalikes():
     assert not ops("text('ALL_TOOLS.find(dsh)')")
 
 
+def test_last_return_costs_exclude_earlier_and_incomplete_segments():
+    lines = []
+
+    def event(n, kind, **data):
+        lines.append(
+            json.dumps(
+                dict(
+                    timestamp=f"1970-01-01T00:00:{n:02d}Z",
+                    payload=dict(type=kind, **data),
+                )
+            ).encode()
+        )
+
+    def usage(n):
+        event(
+            n,
+            "token_count",
+            info=dict(
+                total_token_usage=dict(total_tokens=n),
+                last_token_usage=dict(
+                    input_tokens=70000, cached_input_tokens=5000, output_tokens=12
+                ),
+            ),
+        )
+
+    ids = ["run-11111111", "run-22222222", "run-33333333"]
+    submitted = dict(zip(ids, [2, 6, 6]))
+    event(1, "task_started")
+    for n, jobs in [(2, ids[:1]), (6, ids[1:])]:
+        event(
+            n, "custom_tool_call", call_id=str(n), input="tools.mcp__dsh__dsh_batch({})"
+        )
+        event(
+            n + 1,
+            "custom_tool_call_output",
+            call_id=str(n),
+            output=json.dumps([dict(id=j, status="completed") for j in jobs]),
+        )
+        usage(n + 2)
+        usage(n + 2)
+    modes = dict.fromkeys(ids, "text")
+    assert not astra_usage.measure(lines, 0, 20, submitted, job_modes=modes)[
+        "after_output"
+    ]
+    event(10, "task_complete")
+    for mode in ("text", "edit", None):
+        modes[ids[-1]] = mode
+        result = astra_usage.measure(lines, 0, 20, submitted, job_modes=modes)
+        assert result["after_tokens"] == 65012 and result["after_requests"] == 1
+        assert result["after_uncached"] == result["after_cold_uncached"] == 65000
+        assert result["after_output"] == 12
+        assert result["after_text_turns"] == int(mode == "text")
+        assert result["after_text_tokens"] == (65012 if mode == "text" else 0)
+
+
 def test_exclude_monitor_and_partial_turns(tmp_path):
     import hashlib
 

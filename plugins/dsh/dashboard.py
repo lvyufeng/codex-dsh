@@ -15,6 +15,9 @@ import time
 
 from projects import JOBS
 
+# The pending timestamp is refreshed at each new member turn.
+STALL_SECONDS = 600 + 1800 + 180
+
 OUTCOMES = {
     "running",
     "stalled",
@@ -92,7 +95,9 @@ def describe(root):
     status = report.get("status", "incomplete")
     if pending.exists():
         status = (
-            "running" if time.time() - pending.stat().st_mtime < 1140 else "stalled"
+            "running"
+            if time.time() - pending.stat().st_mtime < STALL_SECONDS
+            else "stalled"
         )
     specs = task.get("members") or state.get("members") or header.get("members") or []
     deps = (
@@ -190,11 +195,14 @@ def describe(root):
         checkout=(root / "checkout.json").is_file(),
         review=last.get("review") == "PASS",
         verification=label(report.get("verification_kind")),
+        original_tests=last.get("regression", {}).get("passed"),
         self_tests=last.get("self_tests", {}).get("passed"),
         compile=last.get("compile") if type(last.get("compile")) is int else None,
         documentation=bool(task.get("files") or task.get("create"))
         and all(
-            path.lower().endswith((".md", ".mdx", ".rst"))
+            path.lower().endswith(
+                (".md", ".mdx", ".rst", ".tex", ".bib", ".typ", ".adoc")
+            )
             for path in task.get("files", []) + task.get("create", [])
         ),
         rounds=rounds(history),
@@ -258,7 +266,7 @@ def metering(jobs, refresh, rows):
     if (
         not refresh
         and isinstance(cached, dict)
-        and "linked_dispatches" in cached
+        and "after_text_tokens" in cached
         and time.time() - cached.get("at", 0) < 60
     ):
         return cached
@@ -267,6 +275,7 @@ def metering(jobs, refresh, rows):
         summary = astra_usage.snapshot(
             Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")),
             submitted={row["id"]: row["created"] for row in rows if row["created"]},
+            job_modes={row["id"]: row.get("mode") for row in rows},
             observer=observer if re.fullmatch("[0-9a-f]{64}", observer) else "",
         )
         if summary:

@@ -1,6 +1,7 @@
 """Execute the detached worker under the same Python environment as run.py."""
 
 import json
+import re
 import sys
 
 import dashboard
@@ -9,6 +10,19 @@ import swarm
 import teams
 from recovery import finish_turn
 from brief import clean
+
+
+DOCUMENT = re.compile(
+    r"(?<![a-z0-9_])(?:latex|tex|pdf|manuscript|long[- ]form|technical report|"
+    r"document (?:layout|translation)|multi[- ]page)(?![a-z0-9_])"
+    r"|论文|长文档|长报告|技术报告|排版|翻译文档|文档翻译",
+    re.I,
+)
+HANDOFF = (
+    "For deliverables use create for approved sections or a generator with synthetic "
+    "examples. Keep private inputs local. Batch edits per render, inspect changed "
+    "pages and verify the full final output."
+)
 
 
 def execute(root):
@@ -60,6 +74,7 @@ def execute_request(root, body, model):
         if state_path.exists()
         else dict(model=model, turn=0, tokens=0)
     )
+    first = not state["turn"]
     if state["turn"] >= 3 or (
         state["turn"]
         and (
@@ -138,6 +153,14 @@ def execute_request(root, body, model):
             metrics=row.get("metrics", {}),
             mode="inspect" if inspect.exists() else "text",
             answer=clean(row.get("summary", ""), 680 if row.get("swarm") else 380),
+            **(
+                {"handoff": HANDOFF}
+                if first
+                and state["ok"]
+                and not inspect.exists()
+                and DOCUMENT.search(body["task"])
+                else {}
+            ),
         ),
     )
 

@@ -4,7 +4,7 @@
       "command": "/bin/sh",
       "args": ["-c", "exec \"$HOME/.local/bin/codex-dsh\" serve"],
       "startup_timeout_sec": 20,
-      "tool_timeout_sec": 1140
+      "tool_timeout_sec": 2520
     }
   }
 }

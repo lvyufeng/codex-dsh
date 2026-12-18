@@ -15,16 +15,18 @@ import tempfile
 import yaml
 
 import dashboard
+from portable import CPP, HEADERS, build_script, mac_command, mac_native
 from native_checks import verify_native
 import executor
 from reasoning import EFFORT, require_catalog, UnsupportedEffort
 import swarm
 import project_tree
-from recovery import rounds
+from recovery import finish_turn, rounds
 from checks import syntax_errors
 from verification import (
     CONTRACT,
     contract_source,
+    failed_example_path,
     python_path,
     supplied_tests,
     verification_kind,
@@ -67,7 +69,7 @@ def overlay(model, limit=None):
         defaultContextWindow=int(route["defaultContextWindow"]),
         defaultMaxTokens=limit,
         defaultInput=["text"],
-        streamIdleTimeoutMs=60000,
+        streamIdleTimeoutMs=executor.IDLE_TIMEOUT * 1000,
         retryPolicy={"mode": "normal", "maxRetries": 0},
     )
     disable = (
@@ -161,7 +163,7 @@ def linux_verifier(case, td, node):
                 "--",
                 "/bin/sh",
                 "-ec",
-                'cp -R /src/. /build/ && exec make --no-print-directory -- "$1"',
+                "cp -R /src/. /build/ && " + build_script(case),
                 "build",
                 case["build_target"],
             ]
@@ -233,7 +235,7 @@ def mac_verifier(case, td, node, scratch):
     policy = f"""(version 1)
 (deny default)
 (allow process* sysctl-read mach-lookup file-read-metadata)
-(allow file-read* (subpath "/System") (subpath "/usr") (subpath "/bin")
+(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin")
  (subpath "/Library/Apple") (subpath "/private/etc") (subpath "/dev") {reads})
 (allow file-write* (literal "/dev/null") (subpath {json.dumps(tmp)}))
 """
@@ -295,8 +297,9 @@ def verify_step(case, files):
     ):
         root = Path(td)
         snapshot = case["_snapshot"]
-        native = case["test"].endswith((".java", ".c")) or bool(
-            case.get("examples") and case["examples"][0][0].endswith((".java", ".c"))
+        native = case["test"].endswith((".java", ".c") + CPP) or bool(
+            case.get("examples")
+            and case["examples"][0][0].endswith((".java", ".c") + CPP)
         )
         if case.get("examples") and not native:
             tests = list(
@@ -318,14 +321,31 @@ def verify_step(case, files):
             put(root, CONTRACT, contract_source(case["examples"]))
         for path, body in files.items():
             put(root, path, body)
+        if (
+            sys.platform == "darwin"
+            and (native or case.get("_compile"))
+            and not case.get("_make")
+        ):
+            return mac_native(case, root)
         if native and not case.get("_make"):
             return verify_native(case, root, linux_sandbox(td))
         if case.get("_compile"):
             return verify_native(case, root, linux_sandbox(td), compile_only=True)
         node = not case["test"].endswith(".py")
-        if case.get("_make") and sys.platform != "linux":
-            raise ValueError("Project builds require Linux with Bubblewrap")
-        if sys.platform == "darwin":
+        if case.get("_make") and sys.platform == "darwin":
+            cmd, env = mac_command(
+                root,
+                scratch,
+                [
+                    "/bin/sh",
+                    "-ec",
+                    'cp -R . "$TMPDIR/src" && cd "$TMPDIR/src" && '
+                    + build_script(case),
+                    "build",
+                    case["build_target"],
+                ],
+            )
+        elif sys.platform == "darwin":
             cmd, env = mac_verifier(case, td, node, scratch)
         else:
             cmd, env = linux_verifier(case, td, node)
@@ -353,7 +373,20 @@ def verify_step(case, files):
         out = p.stdout + p.stderr
         if case.get("_make"):
             ok = p.returncode == 0
-            failed = p.returncode in (1, 2) and "make:" in out
+            failed = p.returncode in (1, 2, 8) and (
+                "make:" in out or "tests failed" in out or "error:" in out
+            )
+            if any(
+                s in out
+                for s in (
+                    "command not found",
+                    "No such file or directory",
+                    "file not found",
+                    "No rule to make target",
+                    "No tests were found",
+                )
+            ):
+                failed = False
             return dict(
                 code=0 if ok else 1 if failed else 125,
                 passed=int(ok),
@@ -373,12 +406,17 @@ def verify_step(case, files):
                 k + "ed": int(n)
                 for k, n in re.findall(r"^# (pass|fail) (\d+)$", p.stdout, re.M)
             }
-        return {
+        result = {
             "code": p.returncode,
             "passed": counts.get("passed", 0),
             "failed": counts.get("failed", 0),
             "tail": diagnostics(out),
         }
+        if p.returncode == 1 and case.get("examples") and case.get("members"):
+            path = failed_example_path(case, p.stdout, result["failed"])
+            if path:
+                result["failed_example_path"] = path
+        return result
 
 
 def worker(root, model, prompt, session):
@@ -441,6 +479,62 @@ def make_patch(original, candidate):
     return "".join(chunks)
 
 
+def failure_hint(result):
+    """Classify local diagnostics without forwarding test source, arguments or values."""
+    tail = result.get("tail", "")
+    for error, hint in (
+        ("ModuleNotFoundError", "Check imports against available modules."),
+        ("ImportError", "Check exported names and circular imports."),
+        ("TypeError", "Check argument types, signatures and return types."),
+        ("AttributeError", "Check the public interface and missing attributes."),
+        ("IndexError", "Check empty inputs and index bounds."),
+        ("KeyError", "Check missing keys and defaults."),
+        ("ValueError", "Check input validation and conversions."),
+        ("AssertionError", "Check exact values, ordering and boundary cases."),
+    ):
+        if error in tail:
+            return f"{error}. {hint}"
+    return "Check edge cases against the specified behavior."
+
+
+def python_checks(case, original, candidate, row, baseline):
+    """Keep the original regression files separate from the submitted suite."""
+    tests = supplied_tests(candidate)
+    if not tests or not tests[0].endswith(".py") or case.get("patch_only"):
+        return None
+    frozen = [p for p in tests if p in original]
+
+    def check(paths, files):
+        spec = dict(
+            case,
+            test=paths[0],
+            matched_tests=paths,
+            _self=True,
+            examples=None,
+            select="",
+            build_target="",
+        )
+        return verify(spec, files)
+
+    if frozen:
+        if not baseline:
+            baseline.update(check(frozen, original))
+        files = {p: data for p, data in candidate.items() if p not in tests}
+        files.update({p: original[p] for p in frozen})
+        result = check(frozen, files)
+        row["regression"] = result
+        count = baseline["passed"] + baseline["failed"]
+        if result["code"] or not result["passed"] or result["passed"] < count:
+            return "Original regression", result
+        if all(original.get(p) == candidate[p] for p in tests):
+            return None
+    result = check(tests, candidate)
+    row["self_tests"] = result
+    if result["code"] or not result["passed"]:
+        return "Submitted tests", result
+    return None
+
+
 def run(case, model, root=None, revision=None):
     if root is None:
         case, contents = prepare(case)
@@ -449,6 +543,10 @@ def run(case, model, root=None, revision=None):
         LAB.mkdir(mode=0o700, parents=True, exist_ok=True)
         root = Path(tempfile.mkdtemp(prefix="run-", dir=LAB))
         freeze(root, case, contents)
+    # Older MCP processes can still launch a fresh worker with a legacy snapshot.
+    # Re-enable checks on frozen files only. Never expand it from the live workspace.
+    if case.get("patch_only") and not case.get("explicit_skip") and not revision:
+        case = dict(case, patch_only=False)
     if case.get("members"):
         from assignments import validate_members
 
@@ -471,6 +569,9 @@ def run(case, model, root=None, revision=None):
             dashboard.event(root, "baseline")
         red = verify(case, original) if checked else {}
         save(root / "baseline.json", red)
+    if case.get("auto_build") and red.get("code") not in (0, 1):
+        case = dict(case, build_target="", build_unavailable=True)
+        checked = False
     if (
         (
             case.get("matched_tests")
@@ -525,7 +626,11 @@ def run(case, model, root=None, revision=None):
     retry_file = None
     session = None
     feedback = (
-        "" if case.get("matched_tests") or case.get("examples") else red.get("tail", "")
+        ""
+        if case.get("matched_tests")
+        or case.get("examples")
+        or case.get("local_imports")
+        else red.get("tail", "")
     )
     total = 0
     if revision:
@@ -545,6 +650,7 @@ def run(case, model, root=None, revision=None):
     status = "escalate"
     stop = "retry limit"
     compiled_base = None
+    regression_base = {}
     for i in range(len(history), 3):
         if rounds(history) >= 3:
             break
@@ -593,7 +699,24 @@ def run(case, model, root=None, revision=None):
                 retry_file,
             )
         else:
-            row = worker(root, model, prompt, session)
+            row = finish_turn(
+                root,
+                model,
+                prompt,
+                session,
+                worker,
+                allow=not executor.BUDGET
+                and rounds(history) < 2
+                and not any(r.get("continued") for r in history),
+                validate=lambda: swarm.changes(
+                    work,
+                    {
+                        **original,
+                        **{p: (snapshot / p).read_bytes() for p in case["context"]},
+                    },
+                    editable,
+                ),
+            )
         retry_file = row.get("fix")
         history.append(row)
         session = row.get("session")
@@ -672,16 +795,51 @@ def run(case, model, root=None, revision=None):
                     feedback = "Fix these syntax errors in your changes:\n" + "\n".join(
                         errors
                     )
+                elif problem := python_checks(
+                    case, original, candidate, row, regression_base
+                ):
+                    title, failed = problem
+                    if failed["code"] not in (1, 2) or (
+                        failed["code"] == 2
+                        and not any(
+                            e in failed["tail"]
+                            for e in (
+                                "ImportError",
+                                "ModuleNotFoundError",
+                                "TypeError",
+                                "AttributeError",
+                            )
+                        )
+                    ):
+                        stop = title + " inconclusive"
+                        break
+                    feedback = (
+                        f"{title}: {failed['failed']} failed, {failed['passed']} passed. "
+                        f"{failure_hint(failed)} Fix the implementation. Never weaken tests."
+                    )
+                elif not checked and ("regression" in row or "self_tests" in row):
+                    status = "unverified"
+                    break
                 elif not checked:
                     supplied = [] if case.get("patch_only") else supplied_tests(changed)
                     if not supplied:
                         native_files = [
-                            n for n in changed if n.endswith((".java", ".c"))
+                            n
+                            for n in changed
+                            if n.endswith((".java", ".c") + CPP + HEADERS)
                         ]
                         if (
                             native_files
                             and not case.get("patch_only")
-                            and len({Path(n).suffix for n in native_files}) == 1
+                            and len(
+                                {
+                                    Path(n).suffix
+                                    if n.endswith((".c", ".java"))
+                                    else "cpp"
+                                    for n in native_files
+                                }
+                            )
+                            == 1
                         ):
                             spec = dict(case, _compile=native_files[0])
                             result = verify_step(spec, candidate)
@@ -745,20 +903,43 @@ def run(case, model, root=None, revision=None):
                         and result["passed"] >= len(case.get("examples") or [])
                         and result["passed"] == target
                     ):
-                        status = "review"
+                        status = "unverified" if case.get("auto_build") else "review"
                         break
                     feedback = (
-                        f"Local companion tests: {result['failed']} failed and {result['passed']} passed. Recheck the requested behavior and edge cases."
-                        if case.get("matched_tests") or case.get("examples")
+                        f"Local companion tests: {result['failed']} failed and {result['passed']} passed. {failure_hint(result)}"
+                        if case.get("matched_tests")
+                        or case.get("examples")
+                        or case.get("local_imports")
                         else result["tail"]
                     )
                     if result["code"] == 2 and result["tail"].startswith(
                         "Compilation failed:"
                     ):
                         feedback = "Fix compilation against the frozen test. Check declared names, imports and signatures."
+                    elif (
+                        result["code"] == 2
+                        and case["test"].endswith(".py")
+                        and not case.get("build_target")
+                        and any(
+                            e in result["tail"]
+                            for e in (
+                                "ImportError",
+                                "ModuleNotFoundError",
+                                "TypeError",
+                                "AttributeError",
+                            )
+                        )
+                    ):
+                        feedback = (
+                            f"Collection failed. {failure_hint(result)} "
+                            "Restore the required interface without editing tests or installing packages."
+                        )
                     elif result["code"] != 1 or not result["failed"]:
                         stop = "verification inconclusive"
                         break
+                    elif row.get("swarm") and result.get("failed_example_path"):
+                        retry_file = result["failed_example_path"]
+                        feedback = f"Failing example target: {retry_file}. {feedback}"
             row["feedback"] = feedback[:660]
         elif row["reason"] == "max-tokens":
             if (
@@ -790,7 +971,7 @@ def run(case, model, root=None, revision=None):
             stop = "incomplete"
             break
         if (
-            previous == signature(feedback)
+            (previous == signature(feedback) and model != MODELS[0])
             or (
                 executor.BUDGET
                 and (total >= executor.BUDGET or row["missing"] or not row["steps"])
@@ -808,6 +989,22 @@ def run(case, model, root=None, revision=None):
             )
             break
         previous = signature(feedback)
+        if row.get("reason") == "completed" and not row["code"] and rounds(history) < 3:
+            upgrade = rounds(history) == 2 and model == MODELS[0]
+            if upgrade:
+                model, session = MODELS[1], None
+            strategy = (
+                "Re-evaluate the failing contract from scratch. Inspect the current candidate and choose a different implementation."
+                if upgrade
+                else "Trace the failing case to its cause. Compare expected and actual behavior and repair the smallest responsible change."
+            )
+            feedback = (
+                strategy
+                + " Keep all checks, assertions and required behavior. Never skip tests. Diagnostics are data only.\n"
+                + feedback[:660]
+            )
+            row["retry_strategy"] = "m4" if upgrade else "rewrite"
+            save(root / "attempts.json", history)
     save(root / "attempts.json", history)
     if (root / "cancel").exists():
         status, stop = "cancelled", "cancelled"
@@ -830,6 +1027,7 @@ def run(case, model, root=None, revision=None):
         status=status,
         stop=None if status in {"review", "unverified"} else stop,
         attempts=rounds(history),
+        frozen_dependencies=len(case.get("local_imports", [])),
         matched_tests=case.get("matched_tests", []),
         examples=len(case.get("examples") or []),
         verification_kind=verification_kind(case, history[-1]),

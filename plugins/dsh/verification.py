@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 
 CONTRACT = "test_dsh_examples.py"
 
@@ -32,7 +33,7 @@ def validate_examples(case, contents):
         isinstance(first, list)
         and first
         and isinstance(first[0], str)
-        and first[0].endswith((".java", ".c"))
+        and first[0].endswith((".java", ".cpp", ".cc", ".cxx", ".c"))
     ):
         if case.get("test") or len(items) > 4 or first[0] not in selected:
             raise ValueError("Use 1-4 stdin cases for one selected file without a test")
@@ -70,7 +71,8 @@ import json
 import sys
 import pytest
 
-@pytest.mark.parametrize("path,func,args,expected", json.loads(%r))
+cases = json.loads(%r)
+@pytest.mark.parametrize("path,func,args,expected", cases, ids=[f"dsh{i}" for i in range(len(cases))])
 def test_example(path, func, args, expected):
     spec = importlib.util.spec_from_file_location("_dsh_target", path)
     module = importlib.util.module_from_spec(spec)
@@ -81,6 +83,29 @@ def test_example(path, func, args, expected):
 """
         % json.dumps(items, allow_nan=False)
     ).encode()
+
+
+def failed_example_path(case, stdout, failed):
+    """Route only unambiguous failures. Never forward pytest output to writers."""
+    items = case.get("examples") or []
+    lines = [s for s in stdout.splitlines() if s.startswith("FAILED ")]
+    if not failed or len(lines) != failed or failed > len(items):
+        return None
+    indexes = set()
+    for line in lines:
+        match = re.fullmatch(
+            rf"FAILED {re.escape(CONTRACT)}::test_example\[dsh([0-9]{{1,2}})\](?: - .*)?",
+            line,
+        )
+        if not match or int(match[1]) >= len(items):
+            return None
+        indexes.add(int(match[1]))
+    paths = {items[i][0] for i in indexes}
+    if len(indexes) == failed and len(paths) == 1:
+        path = paths.pop()
+        if path.endswith(".py") and path in case["files"] + case["create"]:
+            return path
+    return None
 
 
 def supplied_tests(changed):
@@ -95,11 +120,14 @@ def supplied_tests(changed):
         ):
             paths.append(name)
         elif (p.suffix == ".java" and p.stem.endswith("Test")) or (
-            p.suffix == ".c"
+            p.suffix in (".c", ".cpp", ".cc", ".cxx")
             and (p.stem.startswith("test_") or p.stem.endswith("_test"))
         ):
             paths.append(name)
-    if any(n.endswith((".java", ".c")) for n in paths) and len(paths) > 1:
+    if (
+        any(n.endswith((".java", ".cpp", ".cc", ".cxx", ".c")) for n in paths)
+        and len(paths) > 1
+    ):
         return []
     if len(paths) > 6 or len({p.endswith(".py") for p in paths}) > 1:
         return []
@@ -127,6 +155,8 @@ def verification_kind(case, last):
         return "build"
     if case.get("test"):
         return "explicit"
+    if last.get("regression"):
+        return "regression"
     if last.get("self_tests"):
         return "self"
     return "none"

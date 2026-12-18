@@ -118,8 +118,9 @@ def expand(case, directory, contents):
         raise ValueError("Create path conflicts with tracked project files")
     meta["count"] = len(tree)
     case["project"] = meta
-    if case.get("build_target") and "Makefile" not in tree:
-        raise ValueError("Project build requires a tracked Makefile")
+    from portable import discover
+
+    discover(case, tree)
     if case.get("share_project"):
         hidden = set(case["files"] + case["support"] + [case["test"]])
         case["context"] = sorted(tree.keys() - hidden)

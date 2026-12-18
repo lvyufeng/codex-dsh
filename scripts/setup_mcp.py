@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -23,7 +24,7 @@ def registration(home):
         command=str(home / ".local/bin/codex-dsh"),
         args=["serve"],
         startup_timeout_sec=20,
-        tool_timeout_sec=1140,
+        tool_timeout_sec=2520,
     )
 
 
@@ -33,6 +34,8 @@ def validate(config, value):
         return False
     # Accept older installer-owned registrations. Keep all unrelated settings intact.
     normalized = {"enabled": True, **current}
+    if normalized.get("tool_timeout_sec") == 1140:
+        normalized["tool_timeout_sec"] = value["tool_timeout_sec"]
     if set(normalized.get("env", {})) <= {"CODEX_DSH_MCP_VERSION"}:
         normalized["env"] = value["env"]
     if normalized != value:
@@ -46,6 +49,47 @@ def install_offline(target, value):
         f.seek(0)
         before = f.read()
         if validate(before, value):
+            if tomllib.loads(before)["mcp_servers"]["dsh"]["tool_timeout_sec"] == 1140:
+                updated = re.sub(
+                    r"(?m)(^\[mcp_servers\.dsh\][^\n]*\n(?:[^\[\n][^\n]*\n|\n)*?[\t ]*tool_timeout_sec[\t ]*=[\t ]*)1140\b",
+                    lambda m: m[1] + str(value["tool_timeout_sec"]),
+                    before,
+                )
+                old = tomllib.loads(before)
+                old["mcp_servers"]["dsh"]["tool_timeout_sec"] = value[
+                    "tool_timeout_sec"
+                ]
+                if tomllib.loads(updated) != old:
+                    raise ValueError("Cannot isolate DSH timeout setting")
+                before = updated
+            old = tomllib.loads(before)
+            registration = old["mcp_servers"]["dsh"]
+            if registration.get("env") != value["env"]:
+                if "env" not in registration:
+                    updated = re.sub(
+                        r"(?m)^\[mcp_servers\.dsh\][^\n]*",
+                        lambda m: (
+                            m[0]
+                            + '\nenv = { CODEX_DSH_MCP_VERSION = "'
+                            + VERSION
+                            + '" }'
+                        ),
+                        before,
+                        count=1,
+                    )
+                else:
+                    updated = re.sub(
+                        r"""(?m)(\bCODEX_DSH_MCP_VERSION\s*=\s*)["'][^"'\n]*["']""",
+                        lambda m: m[1] + '"' + VERSION + '"',
+                        before,
+                    )
+                registration["env"] = value["env"]
+                if tomllib.loads(updated) != old:
+                    raise ValueError("Cannot isolate DSH version setting")
+                before = updated
+            f.seek(0)
+            if f.read() != before:
+                target.write_text(before)
             return
         block = "\n[mcp_servers.dsh]\n" + "".join(
             f"{k} = {json.dumps(v, ensure_ascii=False)}\n"

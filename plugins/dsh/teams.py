@@ -119,7 +119,8 @@ def active(root):
                     or last["code"]
                 ):
                     return
-                sessions[name] = last["session"]
+                if not last.get("model_switched"):
+                    sessions[name] = last["session"]
             tmp = state.with_suffix(".tmp")
             tmp.write_text(
                 json.dumps(dict(at=time.time(), job=root.name, sessions=sessions))

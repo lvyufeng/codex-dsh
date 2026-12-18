@@ -48,11 +48,20 @@ for line in sys.stdin:
             result["sessionId"]="saved"
     elif method=="session/prompt":
         assert args["sessionId"]=="saved"
-        if args["prompt"][0]["text"]=="hang":
+        task=args["prompt"][0]["text"]
+        if task=="ticks":
+            import time
+            for i in range(8):
+                time.sleep(.1)
+                update("saved","agent_thought_chunk","hidden","t")
+        if task in ("hang","idle","ticks") and not (task=="ticks" and not Path("../hard").exists()):
+
             cancel=json.loads(sys.stdin.readline())
             assert cancel["method"]=="session/cancel"
             Path("../cancelled").touch()
-            break
+            if task=="hang": break
+            send(id=req["id"],result=dict(stopReason="cancelled"))
+            continue
         send(id=77,method="session/request_permission",params={})
         assert json.loads(sys.stdin.readline())["result"]["outcome"]["outcome"]=="cancelled"
         update("saved","agent_message_chunk","old","a")
@@ -112,6 +121,7 @@ def test_timeout_sends_cancel(invoke, tmp_path, monkeypatch):
     monkeypatch.setattr(executor, "TIMEOUT", 1)
     row = invoke("hang")
     assert row["code"] == 124 and row["reason"] == "timeout" and row["cleanup"]
+    assert not row["safe_resume"]
     assert (tmp_path / "cancelled").exists()
     assert (tmp_path / "calls").read_text().count("session/prompt") == 1
 
@@ -303,3 +313,59 @@ def test_output_limit_at_both_layers(tmp_path, monkeypatch, model):
     check(32000)
     spec.update(maxTokens=16000)
     check(16000)
+
+
+def test_idle_timeout_resumes_max_on_fresh_connection(invoke, tmp_path, monkeypatch):
+    from recovery import finish_turn
+
+    monkeypatch.setattr(executor, "IDLE_TIMEOUT", 0.45)
+
+    def worker(root, model, prompt, session):
+        return invoke(prompt, session)
+
+    row = finish_turn(tmp_path, "minimax-m4", "idle", None, worker, allow=True)
+    assert (
+        row["recovered_timeout"] == "idle"
+        and row["summary"] == "OK"
+        and row["effort"] == "max"
+    )
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls.count("session/resume") == 1 and calls.count("initialize") == 2
+    assert calls.count("session/set_config_option") == 2
+
+
+def test_activity_resets_only_idle(invoke, tmp_path, monkeypatch):
+    monkeypatch.setattr(executor, "IDLE_TIMEOUT", 0.45)
+    assert invoke("ticks")["summary"] == "OK"
+    monkeypatch.setattr(executor, "TIMEOUT", 0.65)
+    (tmp_path / "hard").touch()
+    row = invoke("ticks")
+    assert row["timeout_kind"] == "hard" and row["code"] == 124
+
+
+def test_queue_deadline_is_independent(invoke, tmp_path):
+    import asyncio
+    from acp_worker import Pool
+
+    patch = tmp_path / "config.yml"
+    patch.write_text('[{"config":{"model":"minimax-m4"}}]')
+    req = dict(
+        cli=str(tmp_path / "dsh"),
+        model="minimax-m4",
+        patch=str(patch),
+        textOnly=True,
+        session=None,
+        timeout=0.4,
+        task="ok",
+    )
+
+    async def exercise():
+        pool = Pool(size=1, ttl=0)
+        await pool.capacity.acquire()
+        failed = await pool.dispatch(tmp_path, dict(req, queue_timeout=0.05))
+        assert failed["reason"] == "queue-timeout" and not (tmp_path / "calls").exists()
+        asyncio.get_running_loop().call_later(0.5, pool.capacity.release)
+        row = await pool.dispatch(tmp_path, req)
+        assert row["queue_seconds"] >= 0.4 and row["summary"] == "OK"
+
+    asyncio.run(exercise())

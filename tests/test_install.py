@@ -64,6 +64,12 @@ def test_upgrade_server_fingerprint_preserves_customizations(tmp_path):
     value = setup_mcp.registration(tmp_path)
     old = f'[mcp_servers.dsh]\ncommand="{value["command"]}"\nargs=["serve"]\nstartup_timeout_sec=20\ntool_timeout_sec=1140\n'
     assert setup_mcp.validate(old, value)
+    path = tmp_path / "config.toml"
+    path.write_text(old + "[mcp_servers.other]\ntool_timeout_sec=1140\n")
+    setup_mcp.install_offline(path, value)
+    servers = tomllib.loads(path.read_text())["mcp_servers"]
+    assert servers["dsh"]["tool_timeout_sec"] == 2520
+    assert servers["other"]["tool_timeout_sec"] == 1140
     assert setup_mcp.validate(old + 'env.CODEX_DSH_MCP_VERSION="0.6.0"\n', value)
     for setting in ('env.OTHER="custom"', "enabled=false"):
         with pytest.raises(ValueError):
@@ -129,3 +135,45 @@ def test_upgrade_native_test_instructions(tmp_path):
     setup_policy.install(tmp_path)
     assert path.read_text().count("Java/C") == 1
     assert "files 必须非空" in path.read_text()
+
+
+def test_document_delegation_upgrade_preserves_additions(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    path.write_text(
+        "before\n"
+        + setup_policy.HEADING
+        + "\n\n"
+        + setup_policy.VERSION_011
+        + "\n\nlocal note\n"
+    )
+    setup_policy.install(tmp_path)
+    updated = path.read_text()
+    assert updated == (
+        "before\n"
+        + setup_policy.HEADING
+        + "\n\n"
+        + setup_policy.POLICY
+        + "\n\nlocal note\n"
+    )
+    assert "获批的完整文件或章节" in updated and "合成样例" in updated
+    setup_policy.install(tmp_path)
+    assert path.read_text() == updated
+
+
+def test_document_delegation_upgrade_without_team_guidance(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    old = setup_policy.VERSION_011.replace(setup_policy.TEAM_GUIDANCE, "")
+    path.write_text(setup_policy.HEADING + "\n" + old + "\ncustom\n")
+    setup_policy.install(tmp_path)
+    setup_policy.install(tmp_path)
+    updated = path.read_text()
+    assert updated == (setup_policy.HEADING + "\n" + setup_policy.POLICY + "\ncustom\n")
+
+
+def test_offline_version_update(tmp_path):
+    config = tmp_path / "config.toml"
+    value = setup_mcp.registration(tmp_path)
+    old = dict(value, env={"CODEX_DSH_MCP_VERSION": "0.11.3"})
+    setup_mcp.install_offline(config, old)
+    setup_mcp.install_offline(config, value)
+    assert tomllib.loads(config.read_text())["mcp_servers"]["dsh"] == value
